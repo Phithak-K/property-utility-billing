@@ -28,6 +28,9 @@ export const metadata: Metadata = {
   title: "Dorm Billing Engine — ระบบบริหารบิลหอพักและอพาร์ตเมนต์",
   description:
     "Smart Dormitory & Apartment Recurring Billing System with Decimal-Exact Calculations, Idempotent Monthly Invoicing & Boutique Tenant Portal",
+  icons: {
+    icon: "/images/logo-engine.jpg",
+  },
 };
 
 export const viewport: Viewport = {

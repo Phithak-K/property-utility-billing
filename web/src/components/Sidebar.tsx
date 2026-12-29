@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -112,9 +113,13 @@ export function Sidebar() {
       <aside className="hidden lg:flex w-64 shrink-0 border-r border-[var(--ops-rail-border)] bg-[var(--ops-rail)] text-slate-100 flex-col sticky top-0 h-screen">
         <div className="px-6 py-5 border-b border-[var(--ops-rail-border)]">
           <div className="flex items-center gap-3">
-            <div className="h-9 w-9 rounded-lg bg-[var(--ops-accent)] flex items-center justify-center font-bold text-white shrink-0">
-              DB
-            </div>
+            <Image
+              src="/images/logo-engine.jpg"
+              alt="Dorm Billing Engine Logo"
+              width={36}
+              height={36}
+              className="h-9 w-9 rounded-lg object-cover shrink-0 ring-1 ring-white/15"
+            />
             <div className="min-w-0">
               <div className="text-sm font-bold tracking-tight text-white truncate">
                 Dorm Billing Engine
@@ -176,9 +181,13 @@ export function Sidebar() {
           <div className="relative z-10 w-72 max-w-[82vw] bg-[var(--ops-rail)] text-slate-100 h-full flex flex-col shadow-2xl">
             <div className="px-5 py-4 border-b border-[var(--ops-rail-border)] flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="h-8 w-8 rounded-lg bg-[var(--ops-accent)] flex items-center justify-center font-bold text-white text-xs">
-                  DB
-                </div>
+                <Image
+                  src="/images/logo-engine.jpg"
+                  alt="Dorm Billing Engine Logo"
+                  width={32}
+                  height={32}
+                  className="h-8 w-8 rounded-lg object-cover shrink-0 ring-1 ring-white/15"
+                />
                 <div>
                   <div className="text-sm font-bold text-white">
                     Dorm Billing Engine

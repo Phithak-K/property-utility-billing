@@ -102,12 +102,22 @@ export function InvoiceReceiptModal({
         <div className="p-6 sm:p-8 space-y-6 text-slate-900">
           {/* Header */}
           <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-5">
-            <div>
-              <div className="text-lg font-bold tracking-tight">
-                บ้านสุขใจ เรสซิเดนซ์
-              </div>
-              <div className="text-xs text-slate-500">
-                Baan Sukjai Residence • Dorm Billing Engine
+            <div className="flex items-center gap-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/logo-residence.jpg"
+                alt="Baan Sukjai Residence Logo"
+                width={44}
+                height={44}
+                className="h-11 w-11 rounded-xl object-cover border border-slate-200 shrink-0"
+              />
+              <div>
+                <div className="text-lg font-bold tracking-tight">
+                  บ้านสุขใจ เรสซิเดนซ์
+                </div>
+                <div className="text-xs text-slate-500">
+                  Baan Sukjai Residence • Dorm Billing Engine
+                </div>
               </div>
             </div>
             <div className="text-right">

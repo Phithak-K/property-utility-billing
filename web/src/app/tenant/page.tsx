@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -29,20 +30,23 @@ import { useAuth } from "@/lib/auth";
 import { formatDecimal, formatTHB } from "@/lib/format";
 import { InvoiceReceiptModal } from "@/components/InvoiceReceiptModal";
 
-const floorAmbience: Record<number, { title: string; tone: string; accent: string }> = {
+const floorAmbience: Record<
+  number,
+  { title: string; image: string; accent: string }
+> = {
   1: {
     title: "Garden Courtyard Wing",
-    tone: "bg-[oklch(94%_0.025_145)] text-[oklch(32%_0.07_150)]",
+    image: "/images/room-floor-1.jpg",
     accent: "ชั้น 1 • ใกล้สวนและพื้นที่ส่วนกลาง",
   },
   2: {
     title: "Terrace Breeze Wing",
-    tone: "bg-[oklch(94%_0.026_72)] text-[oklch(36%_0.07_52)]",
+    image: "/images/room-floor-2.jpg",
     accent: "ชั้น 2 • ระเบียงโปร่ง รับแสงธรรมชาติ",
   },
   3: {
     title: "Skyline Quiet Wing",
-    tone: "bg-[oklch(93.5%_0.02_235)] text-[oklch(33%_0.07_245)]",
+    image: "/images/room-floor-3.jpg",
     accent: "ชั้น 3 • เงียบสงบ พื้นที่กว้างพิเศษ",
   },
 };
@@ -134,9 +138,13 @@ export default function TenantPortalPage() {
       <header className="sticky top-0 z-30 bg-[var(--boutique-canvas)] border-b border-[var(--boutique-border)]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="h-9 w-9 rounded-full bg-[var(--boutique-terracotta)] text-white flex items-center justify-center font-display-serif font-semibold text-base shrink-0">
-              B
-            </div>
+            <Image
+              src="/images/logo-residence.jpg"
+              alt="Baan Sukjai Residence Logo"
+              width={36}
+              height={36}
+              className="h-9 w-9 rounded-full object-cover border border-[var(--boutique-border)] shrink-0"
+            />
             <div className="leading-tight min-w-0">
               <div className="font-display-serif font-semibold text-base text-[var(--boutique-ink)] truncate">
                 Baan Sukjai Residence
@@ -232,6 +240,18 @@ export default function TenantPortalPage() {
                 >
                   ดูอัตราค่าน้ำ-ค่าไฟ
                 </a>
+              </div>
+
+              {/* Editorial Courtyard Photo Preview */}
+              <div className="relative aspect-[16/9] w-full rounded-2xl overflow-hidden border border-[var(--boutique-border)] mt-4">
+                <Image
+                  src="/images/hero-residence.jpg"
+                  alt="บรรยากาศส่วนกลาง บ้านสุขใจ เรสซิเดนซ์"
+                  fill
+                  priority
+                  sizes="(max-width: 1024px) 100vw, 55vw"
+                  className="object-cover"
+                />
               </div>
             </div>
 
@@ -452,33 +472,43 @@ export default function TenantPortalPage() {
                     return (
                       <article
                         key={rm.id}
-                        className="boutique-card animate-reveal rounded-2xl border border-[var(--boutique-border)] bg-[var(--boutique-canvas)] overflow-hidden flex flex-col"
+                        className="group boutique-card animate-reveal rounded-2xl border border-[var(--boutique-border)] bg-[var(--boutique-canvas)] overflow-hidden flex flex-col"
                         style={{ ["--stagger" as string]: Math.min(idx, 6) }}
                       >
-                        <div className={`px-5 py-4 ${wing?.tone ?? ""} flex items-center justify-between`}>
-                          <div>
-                            <div className="text-xs font-semibold opacity-85">
+                        <div className="relative aspect-[16/10] w-full overflow-hidden bg-[var(--boutique-sand)]">
+                          <Image
+                            src={wing?.image ?? "/images/room-floor-1.jpg"}
+                            alt={`ห้องพัก ${rm.room_number} — ${wing?.title ?? ""}`}
+                            fill
+                            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                            className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                          />
+                          <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/55 to-transparent" />
+                          <div className="absolute top-3 right-3">
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold shadow-xs ${
+                                isVacant
+                                  ? "bg-[var(--boutique-sage)] text-white"
+                                  : rm.status === "OCCUPIED"
+                                    ? "bg-white/95 text-[var(--boutique-ink)]"
+                                    : "bg-amber-100 text-amber-900"
+                              }`}
+                            >
+                              {isVacant
+                                ? "ว่างพร้อมเข้าอยู่"
+                                : rm.status === "OCCUPIED"
+                                  ? "มีผู้เช่าแล้ว"
+                                  : "กำลังปรับปรุง"}
+                            </span>
+                          </div>
+                          <div className="absolute bottom-3 left-4 text-white">
+                            <div className="text-[11px] font-medium text-white/85">
                               {wing?.title}
                             </div>
-                            <div className="font-display-serif text-xl font-semibold mt-0.5">
+                            <div className="font-display-serif text-xl font-semibold leading-tight">
                               Room {rm.room_number}
                             </div>
                           </div>
-                          <span
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${
-                              isVacant
-                                ? "bg-[var(--boutique-sage)] text-white"
-                                : rm.status === "OCCUPIED"
-                                  ? "bg-white/80 text-[var(--boutique-ink)]"
-                                  : "bg-amber-100 text-amber-900"
-                            }`}
-                          >
-                            {isVacant
-                              ? "ว่างพร้อมเข้าอยู่"
-                              : rm.status === "OCCUPIED"
-                                ? "มีผู้เช่าแล้ว"
-                                : "กำลังปรับปรุง"}
-                          </span>
                         </div>
 
                         <div className="p-5 flex-1 flex flex-col justify-between gap-4">

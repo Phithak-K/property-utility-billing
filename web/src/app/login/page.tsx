@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -104,38 +105,54 @@ export default function LoginPage() {
             : "bg-[oklch(17.5%_0.028_258)]"
         }`}
       >
-        {/* Subtle Architectural Grid Pattern (Zero heavy blur/canvas) */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-[0.07]"
-          style={{
-            backgroundImage:
-              "linear-gradient(to right, currentColor 1px, transparent 1px), linear-gradient(to bottom, currentColor 1px, transparent 1px)",
-            backgroundSize: "48px 48px",
-          }}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-32 -right-32 h-96 w-96 rounded-full opacity-20"
-          style={{
-            background: isTenant
-              ? "radial-gradient(circle, oklch(66% 0.14 45), transparent 70%)"
-              : "radial-gradient(circle, oklch(58% 0.16 258), transparent 70%)",
-          }}
-        />
+        {/* Subtle Architectural Background (Real courtyard photo for Tenant, precision grid for Owner) */}
+        {isTenant ? (
+          <>
+            <Image
+              src="/images/hero-residence.jpg"
+              alt="Baan Sukjai Residence Courtyard"
+              fill
+              priority
+              sizes="(max-width: 1024px) 100vw, 58vw"
+              className="object-cover opacity-35"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[oklch(20%_0.032_44)] via-[oklch(22%_0.032_44)]/75 to-[oklch(20%_0.032_44)]/55"
+            />
+          </>
+        ) : (
+          <>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 opacity-[0.07]"
+              style={{
+                backgroundImage:
+                  "linear-gradient(to right, currentColor 1px, transparent 1px), linear-gradient(to bottom, currentColor 1px, transparent 1px)",
+                backgroundSize: "48px 48px",
+              }}
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-32 -right-32 h-96 w-96 rounded-full opacity-20"
+              style={{
+                background:
+                  "radial-gradient(circle, oklch(58% 0.16 258), transparent 70%)",
+              }}
+            />
+          </>
+        )}
 
         {/* Top Brand Header */}
         <div className="relative z-10 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div
-              className={`h-10 w-10 rounded-xl flex items-center justify-center font-display-serif font-bold text-lg text-white shrink-0 transition-colors ${
-                isTenant
-                  ? "bg-[var(--boutique-terracotta)]"
-                  : "bg-[var(--ops-accent)]"
-              }`}
-            >
-              {isTenant ? "B" : "DB"}
-            </div>
+            <Image
+              src={isTenant ? "/images/logo-residence.jpg" : "/images/logo-engine.jpg"}
+              alt={isTenant ? "Baan Sukjai Residence Logo" : "Dorm Billing Engine Logo"}
+              width={40}
+              height={40}
+              className="h-10 w-10 rounded-xl object-cover shrink-0 ring-1 ring-white/25"
+            />
             <div className="leading-tight">
               <div className="font-display-serif font-semibold text-base tracking-tight">
                 {isTenant ? "Baan Sukjai Residence" : "Dorm Billing Engine"}
