@@ -2,26 +2,31 @@ package handler
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"time"
 
 	"github.com/dorm-billing-engine/api/internal/auth"
 	"github.com/dorm-billing-engine/api/internal/config"
+	appmw "github.com/dorm-billing-engine/api/internal/middleware"
 	"github.com/dorm-billing-engine/api/internal/scheduler"
 	"github.com/dorm-billing-engine/api/internal/service"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type Server struct {
-	pool      *pgxpool.Pool
-	cfg       config.Config
-	billing   *service.BillingService
-	meter     *service.MeterService
-	scheduler *scheduler.BillingScheduler
-	tokens    *auth.TokenManager
-	startedAt time.Time
+	pool              *pgxpool.Pool
+	cfg               config.Config
+	billing           *service.BillingService
+	meter             *service.MeterService
+	scheduler         *scheduler.BillingScheduler
+	tokens            *auth.TokenManager
+	ownerPasswordHash []byte
+	authLimiter       *appmw.IPRateLimiter
+	startedAt         time.Time
 }
 
 func NewServer(
@@ -31,14 +36,27 @@ func NewServer(
 	meter *service.MeterService,
 	sched *scheduler.BillingScheduler,
 ) *Server {
+	var passHash []byte
+	if cfg.OwnerPasswordHash != "" {
+		passHash = []byte(cfg.OwnerPasswordHash)
+	} else {
+		hashed, err := bcrypt.GenerateFromPassword([]byte(cfg.OwnerPassword), bcrypt.DefaultCost)
+		if err != nil {
+			log.Fatalf("bcrypt hash owner password: %v", err)
+		}
+		passHash = hashed
+	}
+
 	return &Server{
-		pool:      pool,
-		cfg:       cfg,
-		billing:   billing,
-		meter:     meter,
-		scheduler: sched,
-		tokens:    auth.NewTokenManager(cfg.JWTSecret),
-		startedAt: time.Now().UTC(),
+		pool:              pool,
+		cfg:               cfg,
+		billing:           billing,
+		meter:             meter,
+		scheduler:         sched,
+		tokens:            auth.NewTokenManager(cfg.JWTSecret),
+		ownerPasswordHash: passHash,
+		authLimiter:       appmw.NewIPRateLimiter(10, time.Minute),
+		startedAt:         time.Now().UTC(),
 	}
 }
 
@@ -59,9 +77,13 @@ func (s *Server) Router() http.Handler {
 		r.Get("/public/rooms", s.handlePublicRooms)
 		r.Get("/public/tariffs", s.handleListActiveTariffs)
 
-		// Authentication endpoints
-		r.Post("/auth/login", s.handleOwnerLogin)
-		r.Post("/auth/tenant-login", s.handleTenantLogin)
+		// Authentication endpoints (rate-limited: 10 req/min per IP)
+		r.Group(func(r chi.Router) {
+			r.Use(s.authLimiter.Middleware)
+			r.Post("/auth/login", s.handleOwnerLogin)
+			r.Post("/auth/tenant-login", s.handleTenantLogin)
+		})
+		r.Post("/auth/logout", s.handleLogout)
 		r.Get("/auth/me", s.handleAuthMe)
 
 		// Tenant-only endpoints (strictly scoped to authenticated tenant's own room)
@@ -116,8 +138,9 @@ func corsMiddleware(allowedOrigins []string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			origin := r.Header.Get("Origin")
-			if origin != "" && (allowMap[origin] || allowMap["*"]) {
+			if origin != "" && allowMap[origin] {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Set("Access-Control-Allow-Credentials", "true")
 				w.Header().Set("Vary", "Origin")
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Actor")

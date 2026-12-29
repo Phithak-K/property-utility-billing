@@ -11,7 +11,6 @@ export interface AuthUser {
 }
 
 export interface AuthResponse {
-  token: string;
   user: AuthUser;
 }
 
@@ -196,13 +195,6 @@ export interface AuditLog {
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://localhost:8002";
 
-export const TOKEN_STORAGE_KEY = "dorm_billing_token";
-
-export function getStoredToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(TOKEN_STORAGE_KEY);
-}
-
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -212,16 +204,11 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = getStoredToken();
-  const authHeader: Record<string, string> = token
-    ? { Authorization: `Bearer ${token}` }
-    : {};
-
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
-      ...authHeader,
       ...(init?.headers ?? {}),
     },
     cache: "no-store",
@@ -253,6 +240,12 @@ export const api = {
     return request<AuthResponse>("/api/auth/tenant-login", {
       method: "POST",
       body: JSON.stringify({ room_number: roomNumber, phone }),
+    });
+  },
+
+  logout(): Promise<{ status: string }> {
+    return request<{ status: string }>("/api/auth/logout", {
+      method: "POST",
     });
   },
 
@@ -351,12 +344,8 @@ export const api = {
   },
 
   getInvoicesExportUrl(period?: string): string {
-    const params = new URLSearchParams();
-    if (period) params.set("period", period);
-    const token = getStoredToken();
-    if (token) params.set("token", token);
-    const qs = params.toString();
-    return `${API_BASE}/api/invoices/export${qs ? `?${qs}` : ""}`;
+    const qs = period ? `?period=${encodeURIComponent(period)}` : "";
+    return `${API_BASE}/api/invoices/export${qs}`;
   },
 
   async listAuditLogs(limit = 100): Promise<AuditLog[]> {

@@ -12,7 +12,10 @@ import (
 	"github.com/dorm-billing-engine/api/internal/db"
 	"github.com/dorm-billing-engine/api/internal/domain"
 	"github.com/google/uuid"
+	"golang.org/x/crypto/bcrypt"
 )
+
+const sessionCookieName = "dorm_session"
 
 type claimsCtxKey struct{}
 
@@ -24,7 +27,7 @@ func claimsFromContext(ctx context.Context) (auth.Claims, bool) {
 func (s *Server) requireRole(allowedRole string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			token := extractBearerToken(r)
+			token := extractSessionToken(r)
 			if token == "" {
 				writeError(w, http.StatusUnauthorized, "authentication required")
 				return
@@ -44,16 +47,46 @@ func (s *Server) requireRole(allowedRole string) func(http.Handler) http.Handler
 	}
 }
 
-func extractBearerToken(r *http.Request) string {
+func extractSessionToken(r *http.Request) string {
+	// 1. Primary: HttpOnly cookie (immune to XSS token theft & works on CSV downloads)
+	if c, err := r.Cookie(sessionCookieName); err == nil && strings.TrimSpace(c.Value) != "" {
+		return strings.TrimSpace(c.Value)
+	}
+	// 2. Fallback: Authorization Bearer header (for non-browser API/CLI clients)
 	hdr := strings.TrimSpace(r.Header.Get("Authorization"))
 	if strings.HasPrefix(strings.ToLower(hdr), "bearer ") {
 		return strings.TrimSpace(hdr[7:])
 	}
-	// Allow query token ONLY for file download endpoint (CSV export)
-	if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/invoices/export") {
-		return strings.TrimSpace(r.URL.Query().Get("token"))
-	}
 	return ""
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, token string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    token,
+		Path:     "/",
+		MaxAge:   int((24 * time.Hour).Seconds()),
+		HttpOnly: true,
+		Secure:   s.cfg.CookieSecure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (s *Server) clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   s.cfg.CookieSecure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, _ *http.Request) {
+	s.clearSessionCookie(w)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "logged_out"})
 }
 
 type OwnerLoginRequest struct {
@@ -74,8 +107,7 @@ type AuthUserDTO struct {
 }
 
 type AuthResponse struct {
-	Token string      `json:"token"`
-	User  AuthUserDTO `json:"user"`
+	User AuthUserDTO `json:"user"`
 }
 
 func (s *Server) handleOwnerLogin(w http.ResponseWriter, r *http.Request) {
@@ -86,8 +118,8 @@ func (s *Server) handleOwnerLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	userOK := subtle.ConstantTimeCompare([]byte(strings.TrimSpace(req.Username)), []byte(s.cfg.OwnerUsername)) == 1
-	passOK := subtle.ConstantTimeCompare([]byte(req.Password), []byte(s.cfg.OwnerPassword)) == 1
-	if !userOK || !passOK {
+	passErr := bcrypt.CompareHashAndPassword(s.ownerPasswordHash, []byte(req.Password))
+	if !userOK || passErr != nil {
 		writeError(w, http.StatusUnauthorized, "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
 		return
 	}
@@ -103,8 +135,8 @@ func (s *Server) handleOwnerLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.setSessionCookie(w, tok)
 	writeJSON(w, http.StatusOK, AuthResponse{
-		Token: tok,
 		User: AuthUserDTO{
 			Role:        claims.Role,
 			DisplayName: claims.DisplayName,
@@ -172,8 +204,8 @@ func (s *Server) handleTenantLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.setSessionCookie(w, tok)
 	writeJSON(w, http.StatusOK, AuthResponse{
-		Token: tok,
 		User: AuthUserDTO{
 			Role:        claims.Role,
 			DisplayName: claims.DisplayName,
@@ -184,7 +216,7 @@ func (s *Server) handleTenantLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
-	token := extractBearerToken(r)
+	token := extractSessionToken(r)
 	if token == "" {
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return

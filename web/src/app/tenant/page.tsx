@@ -116,8 +116,8 @@ export default function TenantPortalPage() {
     };
   }, [ready, user]);
 
-  function handleLogout() {
-    logout();
+  async function handleLogout() {
+    await logout();
     setTenantData(null);
     router.replace("/login");
   }

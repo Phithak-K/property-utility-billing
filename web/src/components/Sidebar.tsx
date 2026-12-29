@@ -46,8 +46,8 @@ export function Sidebar() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [drawerOpen]);
 
-  function handleLogout() {
-    logout();
+  async function handleLogout() {
+    await logout();
     setDrawerOpen(false);
     router.replace("/login");
   }
