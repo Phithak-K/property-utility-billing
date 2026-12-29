@@ -5,6 +5,7 @@ import {
   Ban,
   Bell,
   CheckCircle2,
+  ClockAlert,
   Download,
   Play,
   Printer,
@@ -35,6 +36,7 @@ export default function InvoicesPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [checkingOverdue, setCheckingOverdue] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmVoid, setConfirmVoid] = useState<Invoice | null>(null);
   const [receiptInvoice, setReceiptInvoice] = useState<Invoice | null>(null);
@@ -87,6 +89,25 @@ export default function InvoicesPage() {
       setError(err instanceof Error ? err.message : "ออกบิลรายเดือนไม่สำเร็จ");
     } finally {
       setGenerating(false);
+    }
+  }
+
+  async function handleCheckOverdue() {
+    setCheckingOverdue(true);
+    setError(null);
+    setNotifyFeedback(null);
+    try {
+      const res = await api.processOverdueInvoices();
+      setNotifyFeedback(
+        res.updated_count > 0
+          ? `ตรวจพบบิลเกินกำหนด ${res.updated_count} รายการ — เปลี่ยนเป็น OVERDUE และบวกค่าปรับรวม ${formatTHB(res.total_late_fees)} แล้ว`
+          : `ตรวจสอบ ณ วันที่ ${res.checked_date}: ยังไม่มีบิลค้างชำระที่เกินกำหนด`
+      );
+      await refreshInvoices(period);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "ตรวจสอบบิลเลยกำหนดไม่สำเร็จ");
+    } finally {
+      setCheckingOverdue(false);
     }
   }
 
@@ -178,10 +199,20 @@ export default function InvoicesPage() {
             type="button"
             onClick={() => void handleGenerateBills()}
             disabled={generating}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-[var(--ops-accent)] text-white hover:bg-[var(--ops-accent-hover)] disabled:opacity-50"
           >
             <Play className="h-4 w-4 shrink-0" />
             <span>{generating ? "กำลังออกบิล..." : "Generate Bills"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCheckOverdue()}
+            disabled={checkingOverdue}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-[var(--ops-surface)] border border-amber-300 text-amber-800 hover:bg-amber-50 disabled:opacity-50"
+            title="ตรวจบิลเกินกำหนดและคิดค่าปรับล่าช้า"
+          >
+            <ClockAlert className="h-4 w-4 shrink-0" />
+            <span>{checkingOverdue ? "กำลังตรวจ..." : "ตรวจเลยกำหนด"}</span>
           </button>
           <a
             href={api.getInvoicesExportUrl(period)}
