@@ -1,6 +1,34 @@
 export type RoomStatus = "VACANT" | "OCCUPIED" | "MAINTENANCE";
 export type UtilityType = "WATER" | "ELECTRIC";
 export type InvoiceStatus = "UNPAID" | "PAID" | "OVERDUE" | "VOID";
+export type UserRole = "OWNER" | "TENANT";
+
+export interface AuthUser {
+  role: UserRole;
+  display_name: string;
+  room_id?: string;
+  room_number?: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: AuthUser;
+}
+
+export interface PublicRoom {
+  id: string;
+  room_number: string;
+  floor: number;
+  area_sqm: string;
+  base_rent: string;
+  common_fee_total: string;
+  status: RoomStatus;
+}
+
+export interface TenantPortalData {
+  room: Room;
+  invoices: Invoice[];
+}
 
 export interface HealthResponse {
   status: string;
@@ -137,6 +165,13 @@ export interface AuditLog {
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://localhost:8002";
 
+export const TOKEN_STORAGE_KEY = "dorm_billing_token";
+
+export function getStoredToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -146,10 +181,16 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getStoredToken();
+  const authHeader: Record<string, string> = token
+    ? { Authorization: `Bearer ${token}` }
+    : {};
+
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...authHeader,
       ...(init?.headers ?? {}),
     },
     cache: "no-store",
@@ -170,6 +211,33 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  ownerLogin(username: string, password: string): Promise<AuthResponse> {
+    return request<AuthResponse>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    });
+  },
+
+  tenantLogin(roomNumber: string, phone: string): Promise<AuthResponse> {
+    return request<AuthResponse>("/api/auth/tenant-login", {
+      method: "POST",
+      body: JSON.stringify({ room_number: roomNumber, phone }),
+    });
+  },
+
+  getMe(): Promise<AuthUser> {
+    return request<AuthUser>("/api/auth/me");
+  },
+
+  async listPublicRooms(): Promise<PublicRoom[]> {
+    const data = await request<{ rooms: PublicRoom[] }>("/api/public/rooms");
+    return data.rooms;
+  },
+
+  getTenantMe(): Promise<TenantPortalData> {
+    return request<TenantPortalData>("/api/tenant/me");
+  },
+
   getHealth(): Promise<HealthResponse> {
     return request<HealthResponse>("/api/health");
   },
@@ -235,8 +303,12 @@ export const api = {
   },
 
   getInvoicesExportUrl(period?: string): string {
-    const qs = period ? `?period=${encodeURIComponent(period)}` : "";
-    return `${API_BASE}/api/invoices/export${qs}`;
+    const params = new URLSearchParams();
+    if (period) params.set("period", period);
+    const token = getStoredToken();
+    if (token) params.set("token", token);
+    const qs = params.toString();
+    return `${API_BASE}/api/invoices/export${qs ? `?${qs}` : ""}`;
   },
 
   async listAuditLogs(limit = 100): Promise<AuditLog[]> {

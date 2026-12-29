@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/dorm-billing-engine/api/internal/auth"
 	"github.com/dorm-billing-engine/api/internal/config"
 	"github.com/dorm-billing-engine/api/internal/scheduler"
 	"github.com/dorm-billing-engine/api/internal/service"
@@ -19,6 +20,7 @@ type Server struct {
 	billing   *service.BillingService
 	meter     *service.MeterService
 	scheduler *scheduler.BillingScheduler
+	tokens    *auth.TokenManager
 	startedAt time.Time
 }
 
@@ -35,6 +37,7 @@ func NewServer(
 		billing:   billing,
 		meter:     meter,
 		scheduler: sched,
+		tokens:    auth.NewTokenManager(cfg.JWTSecret),
 		startedAt: time.Now().UTC(),
 	}
 }
@@ -51,22 +54,41 @@ func (s *Server) Router() http.Handler {
 	r.Use(corsMiddleware(s.cfg.CORSOrigins))
 
 	r.Route("/api", func(r chi.Router) {
+		// Public endpoints (no PII)
 		r.Get("/health", s.handleHealth)
-		r.Get("/dashboard/summary", s.handleDashboardSummary)
+		r.Get("/public/rooms", s.handlePublicRooms)
 
-		r.Get("/rooms", s.handleListRooms)
-		r.Patch("/rooms/{id}", s.handleUpdateRoom)
+		// Authentication endpoints
+		r.Post("/auth/login", s.handleOwnerLogin)
+		r.Post("/auth/tenant-login", s.handleTenantLogin)
+		r.Get("/auth/me", s.handleAuthMe)
 
-		r.Get("/meters", s.handleListMeters)
-		r.Post("/meters", s.handleRecordMeter)
+		// Tenant-only endpoints (strictly scoped to authenticated tenant's own room)
+		r.Group(func(r chi.Router) {
+			r.Use(s.requireRole(auth.RoleTenant))
+			r.Get("/tenant/me", s.handleTenantMe)
+		})
 
-		r.Get("/invoices", s.handleListInvoices)
-		r.Post("/invoices/generate", s.handleGenerateInvoices)
-		r.Get("/invoices/export", s.handleExportInvoicesCSV)
-		r.Post("/invoices/{id}/pay", s.handlePayInvoice)
-		r.Post("/invoices/{id}/void", s.handleVoidInvoice)
+		// Owner-only endpoints (strictly blocked for unauthenticated & TENANT tokens)
+		r.Group(func(r chi.Router) {
+			r.Use(s.requireRole(auth.RoleOwner))
 
-		r.Get("/audit-logs", s.handleListAuditLogs)
+			r.Get("/dashboard/summary", s.handleDashboardSummary)
+
+			r.Get("/rooms", s.handleListRooms)
+			r.Patch("/rooms/{id}", s.handleUpdateRoom)
+
+			r.Get("/meters", s.handleListMeters)
+			r.Post("/meters", s.handleRecordMeter)
+
+			r.Get("/invoices", s.handleListInvoices)
+			r.Post("/invoices/generate", s.handleGenerateInvoices)
+			r.Get("/invoices/export", s.handleExportInvoicesCSV)
+			r.Post("/invoices/{id}/pay", s.handlePayInvoice)
+			r.Post("/invoices/{id}/void", s.handleVoidInvoice)
+
+			r.Get("/audit-logs", s.handleListAuditLogs)
+		})
 	})
 
 	return r

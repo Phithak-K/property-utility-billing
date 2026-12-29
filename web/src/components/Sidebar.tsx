@@ -2,18 +2,19 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Building2,
   ClipboardList,
-  ExternalLink,
   FileSpreadsheet,
   Gauge,
   LayoutDashboard,
+  LogOut,
   Menu,
   ShieldCheck,
   X,
 } from "lucide-react";
+import { useAuth } from "@/lib/auth";
 
 const navItems = [
   { href: "/", label: "ภาพรวม", fullLabel: "ภาพรวมผู้บริหาร", sub: "Executive Summary", icon: LayoutDashboard },
@@ -25,6 +26,8 @@ const navItems = [
 
 export function Sidebar() {
   const pathname = usePathname();
+  const router = useRouter();
+  const { user, logout } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const currentItem =
@@ -40,6 +43,12 @@ export function Sidebar() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [drawerOpen]);
+
+  function handleLogout() {
+    logout();
+    setDrawerOpen(false);
+    router.replace("/login");
+  }
 
   const renderLinks = (onSelect?: () => void) => (
     <nav className="flex-1 px-3 py-4 space-y-1" aria-label="เมนูหลักผู้ดูแล">
@@ -73,21 +82,26 @@ export function Sidebar() {
           </Link>
         );
       })}
-
-      <div className="pt-4 mt-4 border-t border-[var(--ops-rail-border)]">
-        <Link
-          href="/tenant"
-          onClick={onSelect}
-          className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-amber-200/90 hover:bg-white/8 hover:text-amber-100 transition-colors"
-        >
-          <div className="leading-tight min-w-0">
-            <div className="text-xs font-semibold truncate">มุมมองผู้เช่า / หน้าโครงการ</div>
-            <div className="text-[11px] text-slate-400 truncate">Boutique Tenant Portal</div>
-          </div>
-          <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-        </Link>
-      </div>
     </nav>
+  );
+
+  const renderFooter = () => (
+    <div className="px-4 py-4 border-t border-[var(--ops-rail-border)] space-y-3">
+      <div className="flex items-center gap-2 text-xs text-slate-300">
+        <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
+        <span className="truncate font-medium">
+          {user?.display_name ?? "Owner"}
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={handleLogout}
+        className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold bg-white/8 text-slate-200 hover:bg-rose-500/20 hover:text-rose-200 transition-colors"
+      >
+        <LogOut className="h-3.5 w-3.5" />
+        ออกจากระบบ (Logout)
+      </button>
+    </div>
   );
 
   return (
@@ -104,18 +118,14 @@ export function Sidebar() {
                 Dorm Billing Engine
               </div>
               <div className="text-[11px] text-slate-400 truncate">
-                Owner Operations Workspace
+                Owner Operations Only
               </div>
             </div>
           </div>
         </div>
 
         {renderLinks()}
-
-        <div className="px-4 py-4 border-t border-[var(--ops-rail-border)] text-xs text-slate-400 flex items-center gap-2">
-          <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
-          <span>Decimal-Exact • Idempotent</span>
-        </div>
+        {renderFooter()}
       </aside>
 
       {/* Mobile & Tablet Top Header (< lg) */}
@@ -134,18 +144,19 @@ export function Sidebar() {
               {currentItem?.fullLabel ?? "Dorm Billing"}
             </div>
             <div className="text-[11px] text-slate-400 leading-tight truncate">
-              Operations Workspace
+              Owner Workspace
             </div>
           </div>
         </div>
 
-        <Link
-          href="/tenant"
-          className="inline-flex items-center gap-1 text-xs font-medium text-amber-200 bg-white/8 hover:bg-white/14 px-2.5 py-1.5 rounded-lg shrink-0"
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-200 bg-white/8 hover:bg-rose-500/25 px-2.5 py-1.5 rounded-lg shrink-0"
         >
-          <span>Tenant View</span>
-          <ExternalLink className="h-3 w-3" />
-        </Link>
+          <LogOut className="h-3.5 w-3.5" />
+          <span>ออก</span>
+        </button>
       </header>
 
       {/* Mobile & Tablet Slide-Over Drawer (< lg) */}
@@ -171,7 +182,7 @@ export function Sidebar() {
                     Dorm Billing Engine
                   </div>
                   <div className="text-[11px] text-slate-400">
-                    Operations Workspace
+                    Owner Operations Only
                   </div>
                 </div>
               </div>
@@ -186,11 +197,7 @@ export function Sidebar() {
             </div>
 
             {renderLinks(() => setDrawerOpen(false))}
-
-            <div className="px-4 py-4 border-t border-[var(--ops-rail-border)] text-xs text-slate-400 flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
-              <span>Decimal-Exact • Idempotent</span>
-            </div>
+            {renderFooter()}
           </div>
         </div>
       )}

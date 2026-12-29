@@ -2,17 +2,26 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Building2,
   CheckCircle2,
   Clock,
   Droplets,
+  Lock,
+  LogIn,
+  LogOut,
   Receipt,
   ShieldCheck,
   Zap,
 } from "lucide-react";
-import { api, type Invoice, type Room } from "@/lib/api";
+import {
+  api,
+  type PublicRoom,
+  type TenantPortalData,
+} from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { formatDecimal, formatTHB } from "@/lib/format";
 
 const floorAmbience: Record<number, { title: string; tone: string; accent: string }> = {
@@ -34,48 +43,84 @@ const floorAmbience: Record<number, { title: string; tone: string; accent: strin
 };
 
 export default function TenantPortalPage() {
-  const [rooms, setRooms] = useState<Room[]>([]);
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [selectedRoomNumber, setSelectedRoomNumber] = useState<string>("");
-  const [loading, setLoading] = useState(true);
+  const router = useRouter();
+  const { user, ready, logout } = useAuth();
+
+  const [publicRooms, setPublicRooms] = useState<PublicRoom[]>([]);
+  const [tenantData, setTenantData] = useState<TenantPortalData | null>(null);
+  const [loadingRooms, setLoadingRooms] = useState(true);
+  const [loadingBills, setLoadingBills] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Public room catalog (contains ZERO tenant PII)
   useEffect(() => {
     let active = true;
-    Promise.all([api.listRooms(), api.listInvoices()])
-      .then(([roomList, invList]) => {
-        if (!active) return;
-        setRooms(roomList);
-        setInvoices(invList);
-        const firstOccupied = roomList.find((r) => r.status === "OCCUPIED");
-        if (firstOccupied) {
-          setSelectedRoomNumber(firstOccupied.room_number);
-        }
-        setError(null);
+    api
+      .listPublicRooms()
+      .then((list) => {
+        if (active) setPublicRooms(list);
       })
       .catch((err: unknown) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : "ไม่สามารถโหลดข้อมูลได้ในขณะนี้");
+        if (active) {
+          setError(err instanceof Error ? err.message : "โหลดข้อมูลห้องพักไม่สำเร็จ");
+        }
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) setLoadingRooms(false);
       });
     return () => {
       active = false;
     };
   }, []);
 
-  const occupiedRooms = rooms.filter((r) => r.status === "OCCUPIED");
-  const vacantRooms = rooms.filter((r) => r.status === "VACANT");
+  // Private tenant bills: ONLY loaded when authenticated as TENANT
+  useEffect(() => {
+    if (!ready) return;
+    if (!user || user.role !== "TENANT") {
+      Promise.resolve().then(() => setTenantData(null));
+      return;
+    }
 
-  const roomInvoices = invoices.filter(
-    (inv) => inv.room_number === selectedRoomNumber && inv.status !== "VOID"
-  );
-  const latestInvoice = roomInvoices[0] ?? null;
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) setLoadingBills(true);
+    });
+
+    api
+      .getTenantMe()
+      .then((data) => {
+        if (active) {
+          setTenantData(data);
+          setError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setError(err instanceof Error ? err.message : "โหลดข้อมูลบิลของคุณไม่สำเร็จ");
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingBills(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [ready, user]);
+
+  function handleLogout() {
+    logout();
+    setTenantData(null);
+    router.replace("/login");
+  }
+
+  const vacantRooms = publicRooms.filter((r) => r.status === "VACANT");
+  const myInvoices = tenantData?.invoices ?? [];
+  const latestInvoice = myInvoices[0] ?? null;
 
   return (
     <div className="min-h-screen flex flex-col">
-      {/* Boutique Public Navigation */}
+      {/* Boutique Tenant / Public Navigation (Strict Role Separation — no Owner links for Tenants) */}
       <header className="sticky top-0 z-30 bg-[var(--boutique-canvas)] border-b border-[var(--boutique-border)]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -87,7 +132,7 @@ export default function TenantPortalPage() {
                 Baan Sukjai Residence
               </div>
               <div className="text-[11px] text-[var(--boutique-ink-muted)] truncate">
-                บ้านสุขใจ เรสซิเดนซ์ • Tenant & Living Portal
+                บ้านสุขใจ เรสซิเดนซ์ • Tenant Portal
               </div>
             </div>
           </div>
@@ -105,19 +150,36 @@ export default function TenantPortalPage() {
             >
               อัตราค่าน้ำ-ไฟ
             </a>
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs sm:text-sm font-semibold bg-[var(--boutique-ink)] text-[var(--boutique-surface)] hover:opacity-90 transition-opacity"
-            >
-              <span>Owner Workspace</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+
+            {user?.role === "TENANT" ? (
+              <div className="flex items-center gap-2">
+                <span className="hidden md:inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-[var(--boutique-sand)] text-[var(--boutique-ink)]">
+                  ห้อง {user.room_number} • {user.display_name}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs sm:text-sm font-semibold border border-[var(--boutique-border)] bg-[var(--boutique-surface)] text-[var(--boutique-ink)] hover:bg-rose-50 hover:text-rose-800 hover:border-rose-200 transition-colors"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>ออกจากระบบ</span>
+                </button>
+              </div>
+            ) : (
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs sm:text-sm font-semibold bg-[var(--boutique-terracotta)] hover:bg-[var(--boutique-terracotta-hover)] text-white transition-colors"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>เข้าสู่ระบบ</span>
+              </Link>
+            )}
           </div>
         </div>
       </header>
 
       <main className="flex-1">
-        {/* Asymmetric Hero + Live Tenant Statement Lookup */}
+        {/* Asymmetric Hero + Private Tenant Statement Panel */}
         <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-14 sm:pt-16 sm:pb-20">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
             {/* Left Editorial Intro */}
@@ -142,8 +204,8 @@ export default function TenantPortalPage() {
               </h1>
 
               <p className="text-base sm:text-lg text-[var(--boutique-ink-muted)] max-w-[56ch] leading-relaxed">
-                ตรวจสอบยอดค่าเช่า ค่าส่วนกลาง และหน่วยมิเตอร์น้ำ-ไฟรายเดือนได้ด้วยตนเอง
-                คำนวณแม่นยำตามอัตราขั้นบันไดจริง ไม่มีค่าธรรมเนียมแอบแฝง
+                ผู้เช่าสามารถเข้าสู่ระบบด้วยเลขห้องและเบอร์โทรศัพท์เพื่อตรวจสอบยอดค่าเช่า
+                ค่าส่วนกลาง และบิลค่าน้ำ-ไฟของห้องตนเองได้อย่างเป็นส่วนตัว
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -151,7 +213,7 @@ export default function TenantPortalPage() {
                   href="#rooms-showcase"
                   className="inline-flex items-center gap-2 px-5 py-3 rounded-full text-sm font-semibold bg-[var(--boutique-terracotta)] hover:bg-[var(--boutique-terracotta-hover)] text-white transition-colors"
                 >
-                  <span>ชมห้องพักทั้งหมด ({rooms.length})</span>
+                  <span>ชมห้องพักทั้งหมด ({publicRooms.length})</span>
                   <ArrowRight className="h-4 w-4" />
                 </a>
                 <a
@@ -161,30 +223,9 @@ export default function TenantPortalPage() {
                   ดูอัตราค่าน้ำ-ค่าไฟ
                 </a>
               </div>
-
-              <div className="pt-4 grid grid-cols-3 gap-4 max-w-md border-t border-[var(--boutique-border)]">
-                <div>
-                  <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[var(--boutique-ink)]">
-                    {rooms.length || 12}
-                  </div>
-                  <div className="text-xs text-[var(--boutique-ink-muted)]">ห้องพัก 3 ชั้น</div>
-                </div>
-                <div>
-                  <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[var(--boutique-ink)]">
-                    24–36
-                  </div>
-                  <div className="text-xs text-[var(--boutique-ink-muted)]">ตร.ม. กว้างขวาง</div>
-                </div>
-                <div>
-                  <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[var(--boutique-sage)]">
-                    100%
-                  </div>
-                  <div className="text-xs text-[var(--boutique-ink-muted)]">มิเตอร์ตรวจสอบได้</div>
-                </div>
-              </div>
             </div>
 
-            {/* Right Interactive Tenant Statement Card */}
+            {/* Right Panel: Strict Tenant-Only Personal Bill */}
             <div
               className="lg:col-span-5 animate-reveal"
               style={{ ["--stagger" as string]: 2 }}
@@ -194,34 +235,14 @@ export default function TenantPortalPage() {
                   <div className="flex items-center gap-2">
                     <Receipt className="h-5 w-5 text-[var(--boutique-terracotta)]" />
                     <h2 className="text-base font-semibold text-[var(--boutique-ink)]">
-                      ตรวจสอบบิลรายเดือน (Tenant Bill)
+                      บิลรายเดือนของฉัน (My Statement)
                     </h2>
                   </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="tenant-room-select"
-                    className="block text-xs font-semibold text-[var(--boutique-ink-muted)] mb-1.5"
-                  >
-                    เลือกเลขห้องพักของคุณ
-                  </label>
-                  <select
-                    id="tenant-room-select"
-                    value={selectedRoomNumber}
-                    onChange={(e) => setSelectedRoomNumber(e.target.value)}
-                    disabled={loading || occupiedRooms.length === 0}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--boutique-border)] bg-[var(--boutique-canvas)] text-sm font-medium text-[var(--boutique-ink)]"
-                  >
-                    {occupiedRooms.length === 0 && (
-                      <option value="">กำลังโหลดรายชื่อห้อง...</option>
-                    )}
-                    {occupiedRooms.map((r) => (
-                      <option key={r.id} value={r.room_number}>
-                        ห้อง {r.room_number} (ชั้น {r.floor}) — {r.tenant_name}
-                      </option>
-                    ))}
-                  </select>
+                  {user?.role === "TENANT" && (
+                    <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[var(--boutique-sand)] text-[var(--boutique-ink)]">
+                      ห้อง {user.room_number}
+                    </span>
+                  )}
                 </div>
 
                 {error && (
@@ -230,17 +251,38 @@ export default function TenantPortalPage() {
                   </div>
                 )}
 
-                {loading ? (
+                {user?.role !== "TENANT" ? (
+                  <div className="py-5 space-y-4 text-center">
+                    <div className="h-12 w-12 rounded-2xl bg-[var(--boutique-sand)] text-[var(--boutique-ink)] flex items-center justify-center mx-auto">
+                      <Lock className="h-5 w-5" />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="text-sm font-semibold text-[var(--boutique-ink)]">
+                        ข้อมูลบิลสงวนสิทธิ์เฉพาะเจ้าของห้อง
+                      </div>
+                      <p className="text-xs text-[var(--boutique-ink-muted)] max-w-xs mx-auto">
+                        กรุณาเข้าสู่ระบบผู้เช่าด้วยเลขห้องและเบอร์โทรศัพท์ที่ลงทะเบียนไว้เพื่อดูบิลและประวัติการชำระเงินของคุณ
+                      </p>
+                    </div>
+                    <Link
+                      href="/login"
+                      className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-[var(--boutique-terracotta)] hover:bg-[var(--boutique-terracotta-hover)] text-white transition-colors w-full"
+                    >
+                      <LogIn className="h-4 w-4" />
+                      เข้าสู่ระบบผู้เช่าเพื่อดูบิลของฉัน
+                    </Link>
+                  </div>
+                ) : loadingBills ? (
                   <div className="space-y-3 animate-pulse py-4">
                     <div className="h-4 w-36 bg-[var(--boutique-sand)] rounded" />
-                    <div className="h-24 bg-[var(--boutique-sand)] rounded-xl" />
+                    <div className="h-28 bg-[var(--boutique-sand)] rounded-xl" />
                   </div>
                 ) : latestInvoice ? (
                   <div className="space-y-4">
                     <div className="flex items-center justify-between border-b border-[var(--boutique-border)] pb-3">
                       <div>
                         <div className="text-xs text-[var(--boutique-ink-muted)]">
-                          รอบบิล {latestInvoice.billing_period}
+                          ผู้เช่า: {tenantData?.room.tenant_name} • รอบบิล {latestInvoice.billing_period}
                         </div>
                         <div className="text-sm font-semibold font-mono text-[var(--boutique-ink)]">
                           {latestInvoice.invoice_code}
@@ -302,10 +344,42 @@ export default function TenantPortalPage() {
                         {formatTHB(latestInvoice.total_amount)}
                       </div>
                     </div>
+
+                    {myInvoices.length > 1 && (
+                      <div className="pt-3 border-t border-[var(--boutique-border)] space-y-2">
+                        <div className="text-xs font-semibold text-[var(--boutique-ink-muted)]">
+                          ประวัติบิลย้อนหลังของห้อง {user.room_number}
+                        </div>
+                        <div className="space-y-1.5">
+                          {myInvoices.slice(1, 4).map((inv) => (
+                            <div
+                              key={inv.id}
+                              className="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg bg-[var(--boutique-canvas)]"
+                            >
+                              <span className="font-mono text-[var(--boutique-ink)]">
+                                {inv.billing_period}
+                              </span>
+                              <span className="tabular-nums font-semibold">
+                                {formatTHB(inv.total_amount)}
+                              </span>
+                              <span
+                                className={`font-semibold ${
+                                  inv.status === "PAID"
+                                    ? "text-emerald-700"
+                                    : "text-amber-700"
+                                }`}
+                              >
+                                {inv.status === "PAID" ? "ชำระแล้ว" : "รอชำระ"}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="py-6 text-center text-sm text-[var(--boutique-ink-muted)]">
-                    ยังไม่มีใบแจ้งหนี้สำหรับห้องนี้
+                    ยังไม่มีใบแจ้งหนี้สำหรับห้อง {user.room_number}
                   </div>
                 )}
               </div>
@@ -313,7 +387,7 @@ export default function TenantPortalPage() {
           </div>
         </section>
 
-        {/* Boutique Room Showcase */}
+        {/* Public Room Showcase (No Tenant PII exposed) */}
         <section
           id="rooms-showcase"
           className="border-t border-[var(--boutique-border)] bg-[var(--boutique-surface)] py-14 sm:py-20"
@@ -329,19 +403,19 @@ export default function TenantPortalPage() {
                 </h2>
               </div>
               <p className="text-sm text-[var(--boutique-ink-muted)] max-w-md">
-                ทุกห้องคำนวณค่าส่วนกลางตามพื้นที่จริง พร้อมระบบจดมิเตอร์รายเดือนที่ตรวจสอบย้อนหลังได้
+                แสดงเฉพาะข้อมูลห้องพักและสถานะว่างเพื่อความเป็นส่วนตัวของผู้พักอาศัยทุกท่าน
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {loading && rooms.length === 0
+              {loadingRooms && publicRooms.length === 0
                 ? Array.from({ length: 6 }).map((_, i) => (
                     <div
                       key={i}
                       className="rounded-2xl border border-[var(--boutique-border)] bg-[var(--boutique-canvas)] p-5 h-52 animate-pulse"
                     />
                   ))
-                : rooms.map((rm, idx) => {
+                : publicRooms.map((rm, idx) => {
                     const wing = floorAmbience[rm.floor] ?? floorAmbience[1];
                     const isVacant = rm.status === "VACANT";
 
@@ -397,12 +471,9 @@ export default function TenantPortalPage() {
                               <span className="text-xs text-[var(--boutique-ink-muted)]"> / เดือน</span>
                             </div>
                             {isVacant && (
-                              <Link
-                                href="/rooms"
-                                className="text-xs font-semibold text-[var(--boutique-terracotta)] hover:underline inline-flex items-center gap-1"
-                              >
-                                จัดการจอง <ArrowRight className="h-3 w-3" />
-                              </Link>
+                              <span className="text-xs font-semibold text-[var(--boutique-sage)]">
+                                ติดต่อสำนักงานหอพัก
+                              </span>
                             )}
                           </div>
                         </div>
@@ -460,11 +531,13 @@ export default function TenantPortalPage() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-[var(--boutique-sage)]" />
-            <span>Baan Sukjai Residence • Powered by Dorm Billing Engine</span>
+            <span>Baan Sukjai Residence • ระบบแยกสิทธิ์ผู้เช่าและเจ้าของหอพัก</span>
           </div>
-          <Link href="/" className="font-semibold text-[var(--boutique-ink)] hover:underline">
-            เข้าสู่ระบบผู้ดูแล (Owner Operations) →
-          </Link>
+          {!user && (
+            <Link href="/login" className="font-semibold text-[var(--boutique-ink)] hover:underline">
+              เข้าสู่ระบบ (ผู้เช่า / เจ้าของหอพัก) →
+            </Link>
+          )}
         </div>
       </footer>
     </div>

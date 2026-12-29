@@ -13,6 +13,9 @@ type Config struct {
 	BillingCron    string
 	BillingWorkers int
 	AutoSeed       bool
+	JWTSecret      string
+	OwnerUsername  string
+	OwnerPassword  string
 }
 
 func Load() Config {
@@ -39,6 +42,9 @@ func Load() Config {
 		BillingCron:    getEnv("BILLING_CRON", "0 1 1 * *"), // 01:00 on 1st of every month
 		BillingWorkers: workers,
 		AutoSeed:       autoSeed,
+		JWTSecret:      getEnv("JWT_SECRET", "dorm-billing-dev-secret-change-in-prod"),
+		OwnerUsername:  getEnv("OWNER_USERNAME", "admin"),
+		OwnerPassword:  getEnv("OWNER_PASSWORD", "admin1234"),
 	}
 }
 
