@@ -1,0 +1,246 @@
+export type RoomStatus = "VACANT" | "OCCUPIED" | "MAINTENANCE";
+export type UtilityType = "WATER" | "ELECTRIC";
+export type InvoiceStatus = "UNPAID" | "PAID" | "OVERDUE" | "VOID";
+
+export interface HealthResponse {
+  status: string;
+  database: string;
+  uptime_seconds: number;
+  uptime_human: string;
+  cron: {
+    active: boolean;
+    schedule: string;
+    next_run_at?: string;
+    last_run_at?: string;
+  };
+  timestamp: string;
+}
+
+export interface MonthlyComparisonPoint {
+  period: string;
+  total_billed: string;
+  total_paid: string;
+  unpaid_amount: string;
+}
+
+export interface AnomalyAlert {
+  room_number: string;
+  utility_type: UtilityType;
+  usage_units: string;
+  note: string;
+}
+
+export interface DashboardSummary {
+  current_period: string;
+  previous_period: string;
+  revenue_this_month: string;
+  revenue_last_month: string;
+  unpaid_balance: string;
+  total_rooms: number;
+  occupied_rooms: number;
+  vacant_rooms: number;
+  maintenance_rooms: number;
+  occupancy_rate_percent: string;
+  anomaly_count: number;
+  anomalies: AnomalyAlert[];
+  comparison: MonthlyComparisonPoint[];
+}
+
+export interface Room {
+  id: string;
+  room_number: string;
+  floor: number;
+  area_sqm: string;
+  base_rent: string;
+  common_fee_per_sqm: string;
+  common_fee_total: string;
+  status: RoomStatus;
+  tenant_name: string;
+  tenant_phone: string;
+  updated_at: string;
+}
+
+export interface MeterRow {
+  id?: string;
+  room_id: string;
+  room_number: string;
+  floor: number;
+  tenant_name: string;
+  billing_period: string;
+  utility_type: UtilityType;
+  prev_reading: string;
+  curr_reading: string;
+  usage_units: string;
+  recorded: boolean;
+  is_anomaly: boolean;
+  anomaly_note: string;
+  recorded_by: string;
+  updated_at?: string;
+}
+
+export interface RecordMeterPayload {
+  room_id: string;
+  billing_period: string;
+  utility_type: UtilityType;
+  prev_reading: string;
+  curr_reading: string;
+  recorded_by: string;
+}
+
+export interface Invoice {
+  id: string;
+  invoice_code: string;
+  room_id: string;
+  room_number: string;
+  floor: number;
+  tenant_name: string;
+  billing_period: string;
+  rent_amount: string;
+  common_fee_amount: string;
+  water_amount: string;
+  electric_amount: string;
+  late_fee_amount: string;
+  total_amount: string;
+  status: InvoiceStatus;
+  idempotency_key: string;
+  due_date: string;
+  paid_at: string | null;
+  created_at: string;
+}
+
+export interface BillingRunResult {
+  billing_period: string;
+  total_rooms: number;
+  created_count: number;
+  skipped_count: number;
+  failed_count: number;
+  total_billed: string;
+  errors?: string[];
+}
+
+export interface AuditLog {
+  id: string;
+  entity_type: string;
+  entity_id: string;
+  action:
+    | "METER_RECORDED"
+    | "METER_UPDATED"
+    | "INVOICE_GENERATED"
+    | "INVOICE_PAID"
+    | "INVOICE_VOIDED";
+  actor: string;
+  before_data: Record<string, unknown> | null;
+  after_data: Record<string, unknown> | null;
+  created_at: string;
+}
+
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://localhost:8002";
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      const body = (await res.json()) as { error?: string };
+      if (body.error) msg = body.error;
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new ApiError(res.status, msg);
+  }
+
+  return (await res.json()) as T;
+}
+
+export const api = {
+  getHealth(): Promise<HealthResponse> {
+    return request<HealthResponse>("/api/health");
+  },
+
+  getDashboardSummary(period?: string): Promise<DashboardSummary> {
+    const qs = period ? `?period=${encodeURIComponent(period)}` : "";
+    return request<DashboardSummary>(`/api/dashboard/summary${qs}`);
+  },
+
+  async listRooms(): Promise<Room[]> {
+    const data = await request<{ rooms: Room[] }>("/api/rooms");
+    return data.rooms;
+  },
+
+  updateRoom(
+    id: string,
+    payload: { status: RoomStatus; tenant_name: string; tenant_phone: string }
+  ): Promise<Room> {
+    return request<Room>(`/api/rooms/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async listMeters(period: string): Promise<{ billing_period: string; readings: MeterRow[] }> {
+    return request<{ billing_period: string; readings: MeterRow[] }>(
+      `/api/meters?period=${encodeURIComponent(period)}`
+    );
+  },
+
+  recordMeter(payload: RecordMeterPayload): Promise<MeterRow> {
+    return request<MeterRow>("/api/meters", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async listInvoices(period?: string): Promise<Invoice[]> {
+    const qs = period ? `?period=${encodeURIComponent(period)}` : "";
+    const data = await request<{ invoices: Invoice[] }>(`/api/invoices${qs}`);
+    return data.invoices;
+  },
+
+  generateInvoices(billingPeriod: string, actor = "admin-ui"): Promise<BillingRunResult> {
+    return request<BillingRunResult>("/api/invoices/generate", {
+      method: "POST",
+      body: JSON.stringify({ billing_period: billingPeriod, actor }),
+    });
+  },
+
+  markInvoicePaid(id: string): Promise<{ id: string; status: InvoiceStatus; paid_at: string }> {
+    return request<{ id: string; status: InvoiceStatus; paid_at: string }>(
+      `/api/invoices/${encodeURIComponent(id)}/pay`,
+      { method: "POST" }
+    );
+  },
+
+  voidInvoice(id: string): Promise<{ id: string; status: InvoiceStatus }> {
+    return request<{ id: string; status: InvoiceStatus }>(
+      `/api/invoices/${encodeURIComponent(id)}/void`,
+      { method: "POST" }
+    );
+  },
+
+  getInvoicesExportUrl(period?: string): string {
+    const qs = period ? `?period=${encodeURIComponent(period)}` : "";
+    return `${API_BASE}/api/invoices/export${qs}`;
+  },
+
+  async listAuditLogs(limit = 100): Promise<AuditLog[]> {
+    const data = await request<{ logs: AuditLog[] }>(`/api/audit-logs?limit=${limit}`);
+    return data.logs;
+  },
+};

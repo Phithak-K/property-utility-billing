@@ -1,0 +1,108 @@
+@import "tailwindcss";
+
+:root {
+  /* Motion Tokens — Exponential Deceleration */
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Zone 2: Operations Workspace (Cool-Tinted Neutrals in OKLCH) */
+  --ops-canvas: oklch(97.4% 0.005 255);
+  --ops-surface: oklch(99.5% 0.002 255);
+  --ops-surface-subtle: oklch(95.8% 0.007 255);
+  --ops-border: oklch(88.5% 0.01 255);
+  --ops-ink: oklch(19% 0.02 258);
+  --ops-ink-muted: oklch(45% 0.018 258);
+  --ops-accent: oklch(46% 0.14 258);
+  --ops-accent-hover: oklch(40% 0.14 258);
+  --ops-rail: oklch(16% 0.018 258);
+  --ops-rail-border: oklch(25% 0.018 258);
+
+  /* Zone 1: Public / Tenant Boutique Portal (Warm-Tinted Neutrals in OKLCH) */
+  --boutique-canvas: oklch(97.8% 0.01 75);
+  --boutique-surface: oklch(99.4% 0.005 75);
+  --boutique-sand: oklch(93.5% 0.018 75);
+  --boutique-border: oklch(87.5% 0.018 72);
+  --boutique-ink: oklch(21% 0.022 55);
+  --boutique-ink-muted: oklch(44% 0.02 58);
+  --boutique-terracotta: oklch(53% 0.135 42);
+  --boutique-terracotta-hover: oklch(46% 0.135 42);
+  --boutique-sage: oklch(43% 0.085 156);
+}
+
+html {
+  font-kerning: normal;
+}
+
+body {
+  background-color: var(--ops-canvas);
+  color: var(--ops-ink);
+  font-family: var(--font-jakarta), var(--font-noto-thai), system-ui, -apple-system, sans-serif;
+  line-height: 1.5;
+}
+
+.font-display-serif {
+  font-family: var(--font-fraunces), var(--font-noto-thai), Georgia, serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Accessible keyboard-only focus rings */
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ops-accent);
+  outline-offset: 2px;
+}
+
+/* Subtle React Bits-inspired CSS entrance micro-interactions */
+@keyframes reveal-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-reveal {
+  animation: reveal-up 420ms var(--ease-out-quart) both;
+  animation-delay: calc(var(--stagger, 0) * 55ms);
+}
+
+.boutique-card {
+  transition:
+    transform 240ms var(--ease-out-quart),
+    border-color 200ms var(--ease-out-quart),
+    box-shadow 240ms var(--ease-out-quart);
+}
+
+.boutique-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 28px -12px oklch(21% 0.03 55 / 0.14);
+}
+
+/* Mandatory prefers-reduced-motion respect */
+@media (prefers-reduced-motion: reduce) {
+  .animate-reveal {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .boutique-card:hover {
+    transform: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

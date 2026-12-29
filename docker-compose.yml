@@ -1,0 +1,67 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: dorm-billing-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-dorm_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dorm_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-dorm_billing}
+    ports:
+      - "5435:5432"
+    volumes:
+      - dorm_billing_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dorm_user} -d ${POSTGRES_DB:-dorm_billing}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - dorm-billing-net
+
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: dorm-billing-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgres://${POSTGRES_USER:-dorm_user}:${POSTGRES_PASSWORD:-dorm_secret}@db:5432/${POSTGRES_DB:-dorm_billing}?sslmode=disable
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3002,http://127.0.0.1:3002}
+      BILLING_CRON: ${BILLING_CRON:-0 1 1 * *}
+      BILLING_WORKERS: ${BILLING_WORKERS:-4}
+      AUTO_SEED: ${AUTO_SEED:-true}
+    ports:
+      - "8002:8080"
+    networks:
+      - dorm-billing-net
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8002}
+    container_name: dorm-billing-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8002}
+    ports:
+      - "3002:3000"
+    networks:
+      - dorm-billing-net
+
+volumes:
+  dorm_billing_pgdata:
+    name: dorm_billing_pgdata
+
+networks:
+  dorm-billing-net:
+    name: dorm-billing-net
+    driver: bridge

@@ -1,0 +1,5 @@
+DROP TABLE IF EXISTS audit_logs;
+DROP TABLE IF EXISTS invoices;
+DROP TABLE IF EXISTS meter_readings;
+DROP TABLE IF EXISTS utility_tariffs;
+DROP TABLE IF EXISTS rooms;
