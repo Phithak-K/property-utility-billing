@@ -18,3 +18,8 @@ INSERT INTO utility_tariffs (
     $1, $2, $3, $4, $5
 )
 RETURNING id, utility_type, calc_mode, rate_config, effective_from, is_active, created_at;
+
+-- name: DeactivateTariffsByType :exec
+UPDATE utility_tariffs
+SET is_active = FALSE
+WHERE utility_type = $1 AND is_active = TRUE;

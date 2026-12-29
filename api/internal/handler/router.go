@@ -57,6 +57,7 @@ func (s *Server) Router() http.Handler {
 		// Public endpoints (no PII)
 		r.Get("/health", s.handleHealth)
 		r.Get("/public/rooms", s.handlePublicRooms)
+		r.Get("/public/tariffs", s.handleListActiveTariffs)
 
 		// Authentication endpoints
 		r.Post("/auth/login", s.handleOwnerLogin)
@@ -77,6 +78,9 @@ func (s *Server) Router() http.Handler {
 
 			r.Get("/rooms", s.handleListRooms)
 			r.Patch("/rooms/{id}", s.handleUpdateRoom)
+
+			r.Get("/tariffs", s.handleListActiveTariffs)
+			r.Post("/tariffs", s.handleUpdateTariff)
 
 			r.Get("/meters", s.handleListMeters)
 			r.Post("/meters", s.handleRecordMeter)

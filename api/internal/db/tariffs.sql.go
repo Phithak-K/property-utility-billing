@@ -73,3 +73,14 @@ func (q *Queries) CreateTariff(ctx context.Context, arg CreateTariffParams) (Uti
 	)
 	return t, err
 }
+
+const deactivateTariffsByTypeSQL = `
+UPDATE utility_tariffs
+SET is_active = FALSE
+WHERE utility_type = $1 AND is_active = TRUE
+`
+
+func (q *Queries) DeactivateTariffsByType(ctx context.Context, utilityType string) error {
+	_, err := q.db.Exec(ctx, deactivateTariffsByTypeSQL, utilityType)
+	return err
+}

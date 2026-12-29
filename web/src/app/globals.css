@@ -106,3 +106,20 @@ body {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Clean A4 Print Layout for Invoice / Receipt Modal */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-receipt,
+  .print-receipt * {
+    visibility: visible;
+  }
+  .print-receipt {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    background: #ffffff !important;
+  }
+}

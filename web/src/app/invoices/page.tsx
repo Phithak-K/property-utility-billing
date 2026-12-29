@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Download,
   Play,
+  Printer,
   RefreshCw,
   Search,
   X,
@@ -16,6 +17,7 @@ import {
   type Invoice,
   type InvoiceStatus,
 } from "@/lib/api";
+import { InvoiceReceiptModal } from "@/components/InvoiceReceiptModal";
 import { currentBillingPeriod, formatTHB } from "@/lib/format";
 
 const invoiceStatusBadge: Record<InvoiceStatus, string> = {
@@ -34,6 +36,7 @@ export default function InvoicesPage() {
   const [generating, setGenerating] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmVoid, setConfirmVoid] = useState<Invoice | null>(null);
+  const [receiptInvoice, setReceiptInvoice] = useState<Invoice | null>(null);
   const [runResult, setRunResult] = useState<BillingRunResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -299,30 +302,40 @@ export default function InvoicesPage() {
                     </span>
                   </div>
 
-                  {inv.status !== "VOID" && (
-                    <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
-                      {(inv.status === "UNPAID" || inv.status === "OVERDUE") && (
+                  <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setReceiptInvoice(inv)}
+                      className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50"
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                      ใบแจ้งหนี้ / QR
+                    </button>
+                    {inv.status !== "VOID" && (
+                      <>
+                        {(inv.status === "UNPAID" || inv.status === "OVERDUE") && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleMarkPaid(inv.id)}
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            {isBusy ? "กำลังบันทึก..." : "Mark as Paid"}
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => void handleMarkPaid(inv.id)}
-                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+                          onClick={() => setConfirmVoid(inv)}
+                          className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg text-xs font-semibold bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                         >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          {isBusy ? "กำลังบันทึก..." : "Mark as Paid"}
+                          <Ban className="h-3.5 w-3.5" />
+                          Void
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => setConfirmVoid(inv)}
-                        className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg text-xs font-semibold bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-                      >
-                        <Ban className="h-3.5 w-3.5" />
-                        Void
-                      </button>
-                    </div>
-                  )}
+                      </>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -387,6 +400,15 @@ export default function InvoicesPage() {
                     </td>
                     <td className="px-4 py-3.5 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setReceiptInvoice(inv)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50"
+                          title="ดูใบแจ้งหนี้ / PromptPay QR / พิมพ์"
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          พิมพ์ / QR
+                        </button>
                         {(inv.status === "UNPAID" || inv.status === "OVERDUE") && (
                           <button
                             type="button"
@@ -481,6 +503,10 @@ export default function InvoicesPage() {
           </div>
         </div>
       )}
+      <InvoiceReceiptModal
+        invoice={receiptInvoice}
+        onClose={() => setReceiptInvoice(null)}
+      />
     </div>
   );
 }

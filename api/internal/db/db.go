@@ -41,6 +41,7 @@ type Querier interface {
 	GetActiveTariff(ctx context.Context, utilityType string) (UtilityTariff, error)
 	ListActiveTariffs(ctx context.Context) ([]UtilityTariff, error)
 	CreateTariff(ctx context.Context, arg CreateTariffParams) (UtilityTariff, error)
+	DeactivateTariffsByType(ctx context.Context, utilityType string) error
 
 	ListMeterReadingsByPeriod(ctx context.Context, billingPeriod string) ([]MeterReadingWithRoom, error)
 	GetMeterReading(ctx context.Context, arg GetMeterReadingParams) (MeterReading, error)

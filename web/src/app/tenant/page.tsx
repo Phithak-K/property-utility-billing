@@ -12,17 +12,22 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Printer,
+  QrCode,
   Receipt,
   ShieldCheck,
   Zap,
 } from "lucide-react";
 import {
   api,
+  type Invoice,
   type PublicRoom,
   type TenantPortalData,
+  type UtilityTariff,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDecimal, formatTHB } from "@/lib/format";
+import { InvoiceReceiptModal } from "@/components/InvoiceReceiptModal";
 
 const floorAmbience: Record<number, { title: string; tone: string; accent: string }> = {
   1: {
@@ -47,18 +52,21 @@ export default function TenantPortalPage() {
   const { user, ready, logout } = useAuth();
 
   const [publicRooms, setPublicRooms] = useState<PublicRoom[]>([]);
+  const [publicTariffs, setPublicTariffs] = useState<UtilityTariff[]>([]);
   const [tenantData, setTenantData] = useState<TenantPortalData | null>(null);
+  const [receiptInvoice, setReceiptInvoice] = useState<Invoice | null>(null);
   const [loadingRooms, setLoadingRooms] = useState(true);
   const [loadingBills, setLoadingBills] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Public room catalog (contains ZERO tenant PII)
+  // Public room catalog + active tariffs (contains ZERO tenant PII)
   useEffect(() => {
     let active = true;
-    api
-      .listPublicRooms()
-      .then((list) => {
-        if (active) setPublicRooms(list);
+    Promise.all([api.listPublicRooms(), api.listPublicTariffs()])
+      .then(([roomList, tariffList]) => {
+        if (!active) return;
+        setPublicRooms(roomList);
+        setPublicTariffs(tariffList);
       })
       .catch((err: unknown) => {
         if (active) {
@@ -115,6 +123,8 @@ export default function TenantPortalPage() {
   }
 
   const vacantRooms = publicRooms.filter((r) => r.status === "VACANT");
+  const waterTariff = publicTariffs.find((t) => t.utility_type === "WATER");
+  const electricTariff = publicTariffs.find((t) => t.utility_type === "ELECTRIC");
   const myInvoices = tenantData?.invoices ?? [];
   const latestInvoice = myInvoices[0] ?? null;
 
@@ -345,6 +355,24 @@ export default function TenantPortalPage() {
                       </div>
                     </div>
 
+                    <button
+                      type="button"
+                      onClick={() => setReceiptInvoice(latestInvoice)}
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-[var(--boutique-terracotta)] hover:bg-[var(--boutique-terracotta-hover)] text-white transition-colors"
+                    >
+                      {latestInvoice.status === "PAID" ? (
+                        <>
+                          <Printer className="h-4 w-4" />
+                          ดู / พิมพ์ใบเสร็จรับเงิน (PDF)
+                        </>
+                      ) : (
+                        <>
+                          <QrCode className="h-4 w-4" />
+                          สแกนจ่าย PromptPay / พิมพ์ใบแจ้งหนี้
+                        </>
+                      )}
+                    </button>
+
                     {myInvoices.length > 1 && (
                       <div className="pt-3 border-t border-[var(--boutique-border)] space-y-2">
                         <div className="text-xs font-semibold text-[var(--boutique-ink-muted)]">
@@ -352,9 +380,11 @@ export default function TenantPortalPage() {
                         </div>
                         <div className="space-y-1.5">
                           {myInvoices.slice(1, 4).map((inv) => (
-                            <div
+                            <button
                               key={inv.id}
-                              className="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg bg-[var(--boutique-canvas)]"
+                              type="button"
+                              onClick={() => setReceiptInvoice(inv)}
+                              className="w-full flex items-center justify-between text-xs py-2 px-2.5 rounded-lg bg-[var(--boutique-canvas)] hover:bg-[var(--boutique-sand)]/70 transition-colors"
                             >
                               <span className="font-mono text-[var(--boutique-ink)]">
                                 {inv.billing_period}
@@ -369,9 +399,9 @@ export default function TenantPortalPage() {
                                     : "text-amber-700"
                                 }`}
                               >
-                                {inv.status === "PAID" ? "ชำระแล้ว" : "รอชำระ"}
+                                {inv.status === "PAID" ? "ใบเสร็จ →" : "สแกนจ่าย →"}
                               </span>
-                            </div>
+                            </button>
                           ))}
                         </div>
                       </div>
@@ -484,7 +514,7 @@ export default function TenantPortalPage() {
           </div>
         </section>
 
-        {/* Transparent Utility Rates */}
+        {/* Transparent Live Utility Rates */}
         <section
           id="utility-rates"
           className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20"
@@ -493,39 +523,96 @@ export default function TenantPortalPage() {
             <div className="rounded-2xl border border-[var(--boutique-border)] bg-[var(--boutique-surface)] p-6 space-y-3">
               <div className="flex items-center gap-2 text-sky-800 font-semibold text-sm">
                 <Droplets className="h-4 w-4" />
-                <span>อัตราค่าน้ำประปา (Water Tariff — Flat Rate)</span>
+                <span>
+                  อัตราค่าน้ำประปา (Water Tariff — {waterTariff?.calc_mode ?? "FLAT"})
+                </span>
               </div>
-              <div className="text-2xl font-bold tabular-nums text-[var(--boutique-ink)]">
-                ฿18.00 <span className="text-sm font-normal text-[var(--boutique-ink-muted)]">/ หน่วย</span>
-              </div>
-              <p className="text-sm text-[var(--boutique-ink-muted)]">
-                คิดตามหน่วยมิเตอร์จริง ขั้นต่ำ ฿100.00 ต่อเดือน
+              {waterTariff?.calc_mode === "TIERED" && waterTariff.rate_config.tiers ? (
+                <div className="grid grid-cols-3 gap-2 pt-1 tabular-nums">
+                  {waterTariff.rate_config.tiers.map((tier, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-xl bg-[var(--boutique-canvas)] p-3 border border-[var(--boutique-border)]"
+                    >
+                      <div className="text-[11px] text-[var(--boutique-ink-muted)]">
+                        {tier.up_to ? `≤ ${tier.up_to} หน่วย` : "ส่วนเกิน"}
+                      </div>
+                      <div className="text-base font-bold text-[var(--boutique-ink)] mt-0.5">
+                        {formatTHB(tier.rate)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-2xl font-bold tabular-nums text-[var(--boutique-ink)]">
+                  {formatTHB(waterTariff?.rate_config.unit_rate ?? "18.00")}{" "}
+                  <span className="text-sm font-normal text-[var(--boutique-ink-muted)]">
+                    / หน่วย
+                  </span>
+                </div>
+              )}
+              <p className="text-sm text-[var(--boutique-ink-muted)] tabular-nums">
+                คิดตามหน่วยมิเตอร์จริง ขั้นต่ำ{" "}
+                {formatTHB(waterTariff?.rate_config.minimum_charge ?? "100.00")} ต่อเดือน
               </p>
             </div>
 
             <div className="rounded-2xl border border-[var(--boutique-border)] bg-[var(--boutique-surface)] p-6 space-y-3">
               <div className="flex items-center gap-2 text-amber-800 font-semibold text-sm">
                 <Zap className="h-4 w-4" />
-                <span>อัตราค่าไฟฟ้า (Electric Tariff — Tiered)</span>
+                <span>
+                  อัตราค่าไฟฟ้า (Electric Tariff — {electricTariff?.calc_mode ?? "TIERED"})
+                </span>
               </div>
-              <div className="grid grid-cols-3 gap-2 pt-1 tabular-nums">
-                <div className="rounded-xl bg-[var(--boutique-canvas)] p-3 border border-[var(--boutique-border)]">
-                  <div className="text-[11px] text-[var(--boutique-ink-muted)]">0–150 หน่วย</div>
-                  <div className="text-base font-bold text-[var(--boutique-ink)] mt-0.5">฿7.00</div>
+              {electricTariff?.calc_mode === "FLAT" ? (
+                <div className="text-2xl font-bold tabular-nums text-[var(--boutique-ink)]">
+                  {formatTHB(electricTariff.rate_config.unit_rate ?? "7.00")}{" "}
+                  <span className="text-sm font-normal text-[var(--boutique-ink-muted)]">
+                    / หน่วย
+                  </span>
                 </div>
-                <div className="rounded-xl bg-[var(--boutique-canvas)] p-3 border border-[var(--boutique-border)]">
-                  <div className="text-[11px] text-[var(--boutique-ink-muted)]">151–400 หน่วย</div>
-                  <div className="text-base font-bold text-[var(--boutique-ink)] mt-0.5">฿8.00</div>
+              ) : (
+                <div className="grid grid-cols-3 gap-2 pt-1 tabular-nums">
+                  {(
+                    electricTariff?.rate_config.tiers ?? [
+                      { up_to: "150", rate: "7.00" },
+                      { up_to: "400", rate: "8.00" },
+                      { up_to: null, rate: "9.00" },
+                    ]
+                  ).map((tier, idx, arr) => {
+                    const prev = idx > 0 ? arr[idx - 1]?.up_to : null;
+                    const label = tier.up_to
+                      ? prev
+                        ? `${Number(prev) + 1}–${tier.up_to} หน่วย`
+                        : `0–${tier.up_to} หน่วย`
+                      : prev
+                        ? `${Number(prev) + 1}+ หน่วย`
+                        : "ทุกหน่วย";
+                    return (
+                      <div
+                        key={idx}
+                        className="rounded-xl bg-[var(--boutique-canvas)] p-3 border border-[var(--boutique-border)]"
+                      >
+                        <div className="text-[11px] text-[var(--boutique-ink-muted)]">
+                          {label}
+                        </div>
+                        <div className="text-base font-bold text-[var(--boutique-ink)] mt-0.5">
+                          {formatTHB(tier.rate)}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-                <div className="rounded-xl bg-[var(--boutique-canvas)] p-3 border border-[var(--boutique-border)]">
-                  <div className="text-[11px] text-[var(--boutique-ink-muted)]">401+ หน่วย</div>
-                  <div className="text-base font-bold text-[var(--boutique-ink)] mt-0.5">฿9.00</div>
-                </div>
-              </div>
+              )}
             </div>
           </div>
         </section>
       </main>
+
+      <InvoiceReceiptModal
+        invoice={receiptInvoice}
+        onClose={() => setReceiptInvoice(null)}
+      />
 
       <footer className="border-t border-[var(--boutique-border)] py-6 text-xs text-[var(--boutique-ink-muted)]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">

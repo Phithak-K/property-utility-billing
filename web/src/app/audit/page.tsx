@@ -36,6 +36,10 @@ const actionMeta: Record<
     label: "ยกเลิกใบแจ้งหนี้",
     cls: "bg-rose-50 text-rose-800 border-rose-200",
   },
+  TARIFF_UPDATED: {
+    label: "ปรับอัตราค่าน้ำ-ไฟ",
+    cls: "bg-violet-50 text-violet-800 border-violet-200",
+  },
 };
 
 type ActionFilter = "ALL" | AuditLog["action"];
@@ -232,6 +236,7 @@ export default function AuditTrailPage() {
             "INVOICE_VOIDED",
             "METER_RECORDED",
             "METER_UPDATED",
+            "TARIFF_UPDATED",
           ] as const
         ).map((act) => (
           <button

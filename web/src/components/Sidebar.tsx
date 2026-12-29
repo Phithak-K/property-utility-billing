@@ -12,6 +12,7 @@ import {
   LogOut,
   Menu,
   ShieldCheck,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
@@ -21,6 +22,7 @@ const navItems = [
   { href: "/rooms", label: "ห้องพัก", fullLabel: "ห้องพัก & ผู้เช่า", sub: "Rooms & Tenants", icon: Building2 },
   { href: "/meters", label: "มิเตอร์", fullLabel: "จดมิเตอร์รายเดือน", sub: "Meter Readings", icon: Gauge },
   { href: "/invoices", label: "ใบแจ้งหนี้", fullLabel: "ใบแจ้งหนี้ & บิล", sub: "Invoices & Billing", icon: FileSpreadsheet },
+  { href: "/tariffs", label: "เรตน้ำ-ไฟ", fullLabel: "อัตราค่าน้ำ-ค่าไฟ", sub: "Utility Tariffs", icon: SlidersHorizontal },
   { href: "/audit", label: "ประวัติ", fullLabel: "ประวัติการแก้ไข", sub: "Audit Trail", icon: ClipboardList },
 ];
 
@@ -207,7 +209,7 @@ export function Sidebar() {
         aria-label="แถบนำทางด้านล่าง"
         className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[var(--ops-surface)] border-t border-[var(--ops-border)] px-1 py-1.5 grid grid-cols-5"
       >
-        {navItems.map((item) => {
+        {navItems.slice(0, 5).map((item) => {
           const Icon = item.icon;
           const active =
             item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);

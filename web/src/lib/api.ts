@@ -30,6 +30,36 @@ export interface TenantPortalData {
   invoices: Invoice[];
 }
 
+export type TariffCalcMode = "FLAT" | "TIERED";
+
+export interface TariffTier {
+  up_to?: string | null;
+  rate: string;
+}
+
+export interface TariffConfig {
+  unit_rate?: string;
+  minimum_charge?: string;
+  tiers?: TariffTier[];
+}
+
+export interface UtilityTariff {
+  id: string;
+  utility_type: UtilityType;
+  calc_mode: TariffCalcMode;
+  rate_config: TariffConfig;
+  effective_from: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface UpdateTariffPayload {
+  utility_type: UtilityType;
+  calc_mode: TariffCalcMode;
+  rate_config: TariffConfig;
+  effective_from?: string;
+}
+
 export interface HealthResponse {
   status: string;
   database: string;
@@ -155,7 +185,8 @@ export interface AuditLog {
     | "METER_UPDATED"
     | "INVOICE_GENERATED"
     | "INVOICE_PAID"
-    | "INVOICE_VOIDED";
+    | "INVOICE_VOIDED"
+    | "TARIFF_UPDATED";
   actor: string;
   before_data: Record<string, unknown> | null;
   after_data: Record<string, unknown> | null;
@@ -232,6 +263,23 @@ export const api = {
   async listPublicRooms(): Promise<PublicRoom[]> {
     const data = await request<{ rooms: PublicRoom[] }>("/api/public/rooms");
     return data.rooms;
+  },
+
+  async listPublicTariffs(): Promise<UtilityTariff[]> {
+    const data = await request<{ tariffs: UtilityTariff[] }>("/api/public/tariffs");
+    return data.tariffs;
+  },
+
+  async listTariffs(): Promise<UtilityTariff[]> {
+    const data = await request<{ tariffs: UtilityTariff[] }>("/api/tariffs");
+    return data.tariffs;
+  },
+
+  updateTariff(payload: UpdateTariffPayload): Promise<UtilityTariff> {
+    return request<UtilityTariff>("/api/tariffs", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
   },
 
   getTenantMe(): Promise<TenantPortalData> {
