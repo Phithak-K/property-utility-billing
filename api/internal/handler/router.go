@@ -22,6 +22,8 @@ type Server struct {
 	cfg               config.Config
 	billing           *service.BillingService
 	meter             *service.MeterService
+	overdue           *service.OverdueService
+	notifier          *service.LINENotifier
 	scheduler         *scheduler.BillingScheduler
 	tokens            *auth.TokenManager
 	ownerPasswordHash []byte
@@ -34,6 +36,8 @@ func NewServer(
 	cfg config.Config,
 	billing *service.BillingService,
 	meter *service.MeterService,
+	overdue *service.OverdueService,
+	notifier *service.LINENotifier,
 	sched *scheduler.BillingScheduler,
 ) *Server {
 	var passHash []byte
@@ -52,6 +56,8 @@ func NewServer(
 		cfg:               cfg,
 		billing:           billing,
 		meter:             meter,
+		overdue:           overdue,
+		notifier:          notifier,
 		scheduler:         sched,
 		tokens:            auth.NewTokenManager(cfg.JWTSecret),
 		ownerPasswordHash: passHash,
@@ -109,9 +115,11 @@ func (s *Server) Router() http.Handler {
 
 			r.Get("/invoices", s.handleListInvoices)
 			r.Post("/invoices/generate", s.handleGenerateInvoices)
+			r.Post("/invoices/process-overdue", s.handleProcessOverdue)
 			r.Get("/invoices/export", s.handleExportInvoicesCSV)
 			r.Post("/invoices/{id}/pay", s.handlePayInvoice)
 			r.Post("/invoices/{id}/void", s.handleVoidInvoice)
+			r.Post("/invoices/{id}/notify", s.handleNotifyInvoice)
 
 			r.Get("/audit-logs", s.handleListAuditLogs)
 		})

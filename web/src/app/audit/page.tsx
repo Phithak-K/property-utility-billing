@@ -40,6 +40,10 @@ const actionMeta: Record<
     label: "ปรับอัตราค่าน้ำ-ไฟ",
     cls: "bg-violet-50 text-violet-800 border-violet-200",
   },
+  INVOICE_OVERDUE: {
+    label: "เลยกำหนดชำระ / คิดค่าปรับ",
+    cls: "bg-orange-50 text-orange-800 border-orange-200",
+  },
 };
 
 type ActionFilter = "ALL" | AuditLog["action"];
@@ -237,6 +241,7 @@ export default function AuditTrailPage() {
             "METER_RECORDED",
             "METER_UPDATED",
             "TARIFF_UPDATED",
+            "INVOICE_OVERDUE",
           ] as const
         ).map((act) => (
           <button

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Ban,
+  Bell,
   CheckCircle2,
   Download,
   Play,
@@ -38,6 +39,7 @@ export default function InvoicesPage() {
   const [confirmVoid, setConfirmVoid] = useState<Invoice | null>(null);
   const [receiptInvoice, setReceiptInvoice] = useState<Invoice | null>(null);
   const [runResult, setRunResult] = useState<BillingRunResult | null>(null);
+  const [notifyFeedback, setNotifyFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refreshInvoices = useCallback(async (targetPeriod: string) => {
@@ -112,6 +114,24 @@ export default function InvoicesPage() {
       await refreshInvoices(period);
     } catch (err) {
       setError(err instanceof Error ? err.message : "ยกเลิกใบแจ้งหนี้ไม่สำเร็จ");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleNotify(inv: Invoice) {
+    setBusyId(inv.id);
+    setError(null);
+    setNotifyFeedback(null);
+    try {
+      const res = await api.notifyInvoice(inv.id);
+      setNotifyFeedback(
+        res.delivered
+          ? `ส่งแจ้งเตือนบิล ${inv.invoice_code} (ห้อง ${inv.room_number}) ผ่าน LINE สำเร็จแล้ว`
+          : `โหมดทดสอบ (LINE Dry-Run) สำหรับห้อง ${inv.room_number}: เตรียมข้อความแจ้งบิล ${inv.invoice_code} ยอด ${formatTHB(inv.total_amount)} เรียบร้อยแล้ว`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "ส่งแจ้งเตือนไม่สำเร็จ");
     } finally {
       setBusyId(null);
     }
@@ -229,6 +249,19 @@ export default function InvoicesPage() {
               ยอดบิลใหม่: {formatTHB(runResult.total_billed)}
             </span>
           </div>
+        </div>
+      )}
+
+      {notifyFeedback && (
+        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs sm:text-sm flex items-center justify-between gap-2">
+          <span>{notifyFeedback}</span>
+          <button
+            type="button"
+            onClick={() => setNotifyFeedback(null)}
+            className="text-emerald-700 hover:text-emerald-950 font-semibold text-xs shrink-0"
+          >
+            ปิด
+          </button>
         </div>
       )}
 
@@ -410,15 +443,27 @@ export default function InvoicesPage() {
                           พิมพ์ / QR
                         </button>
                         {(inv.status === "UNPAID" || inv.status === "OVERDUE") && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleMarkPaid(inv.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            Mark as Paid
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleNotify(inv)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold bg-white border border-sky-300 text-sky-800 hover:bg-sky-50 disabled:opacity-50"
+                              title="ส่งแจ้งบิลผ่าน LINE"
+                            >
+                              <Bell className="h-3.5 w-3.5" />
+                              แจ้งบิล
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleMarkPaid(inv.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Mark as Paid
+                            </button>
+                          </>
                         )}
                         {inv.status !== "VOID" && (
                           <button

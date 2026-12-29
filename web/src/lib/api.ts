@@ -185,7 +185,8 @@ export interface AuditLog {
     | "INVOICE_GENERATED"
     | "INVOICE_PAID"
     | "INVOICE_VOIDED"
-    | "TARIFF_UPDATED";
+    | "TARIFF_UPDATED"
+    | "INVOICE_OVERDUE";
   actor: string;
   before_data: Record<string, unknown> | null;
   after_data: Record<string, unknown> | null;
@@ -341,6 +342,22 @@ export const api = {
       `/api/invoices/${encodeURIComponent(id)}/void`,
       { method: "POST" }
     );
+  },
+
+  notifyInvoice(id: string): Promise<{ channel: string; delivered: boolean; message: string }> {
+    return request<{ channel: string; delivered: boolean; message: string }>(
+      `/api/invoices/${encodeURIComponent(id)}/notify`,
+      { method: "POST" }
+    );
+  },
+
+  processOverdueInvoices(): Promise<{
+    checked_date: string;
+    updated_count: number;
+    late_fee_per_bill: string;
+    total_late_fees: string;
+  }> {
+    return request("/api/invoices/process-overdue", { method: "POST" });
   },
 
   getInvoicesExportUrl(period?: string): string {

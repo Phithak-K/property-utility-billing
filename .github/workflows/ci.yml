@@ -8,8 +8,22 @@ on:
 
 jobs:
   backend-go:
-    name: Go API (vet & test)
+    name: Go API (vet, unit & Postgres 16 integration tests)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: dorm_test
+          POSTGRES_PASSWORD: dorm_test_password
+          POSTGRES_DB: dorm_billing_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: api
@@ -26,8 +40,10 @@ jobs:
       - name: Run go vet
         run: go vet ./...
 
-      - name: Run go test
+      - name: Run unit & PostgreSQL 16 integration tests
         run: go test -v -race ./...
+        env:
+          INTEGRATION_DATABASE_URL: postgres://dorm_test:dorm_test_password@localhost:5432/dorm_billing_test?sslmode=disable
 
       - name: Build server binary
         run: go build ./cmd/server

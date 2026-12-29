@@ -11,27 +11,33 @@ import (
 )
 
 type BillingScheduler struct {
-	cron      *cron.Cron
-	spec      string
-	entryID   cron.EntryID
-	billing   *service.BillingService
-	mu        sync.RWMutex
-	running   bool
-	lastRunAt *time.Time
+	cron           *cron.Cron
+	billingSpec    string
+	overdueSpec    string
+	billingEntryID cron.EntryID
+	overdueEntryID cron.EntryID
+	billing        *service.BillingService
+	overdue        *service.OverdueService
+	mu             sync.RWMutex
+	running        bool
+	lastRunAt      *time.Time
 }
 
 type Status struct {
-	Active    bool       `json:"active"`
-	Schedule  string     `json:"schedule"`
-	NextRunAt *time.Time `json:"next_run_at,omitempty"`
-	LastRunAt *time.Time `json:"last_run_at,omitempty"`
+	Active          bool       `json:"active"`
+	Schedule        string     `json:"schedule"`
+	OverdueSchedule string     `json:"overdue_schedule"`
+	NextRunAt       *time.Time `json:"next_run_at,omitempty"`
+	LastRunAt       *time.Time `json:"last_run_at,omitempty"`
 }
 
-func NewBillingScheduler(spec string, billing *service.BillingService) *BillingScheduler {
+func NewBillingScheduler(billingSpec, overdueSpec string, billing *service.BillingService, overdue *service.OverdueService) *BillingScheduler {
 	return &BillingScheduler{
-		cron:    cron.New(),
-		spec:    spec,
-		billing: billing,
+		cron:        cron.New(),
+		billingSpec: billingSpec,
+		overdueSpec: overdueSpec,
+		billing:     billing,
+		overdue:     overdue,
 	}
 }
 
@@ -39,7 +45,7 @@ func (s *BillingScheduler) Start() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	entryID, err := s.cron.AddFunc(s.spec, func() {
+	entryID, err := s.cron.AddFunc(s.billingSpec, func() {
 		period := time.Now().Format("2006-01")
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
@@ -62,8 +68,28 @@ func (s *BillingScheduler) Start() error {
 	if err != nil {
 		return err
 	}
+	s.billingEntryID = entryID
 
-	s.entryID = entryID
+	if s.overdue != nil && s.overdueSpec != "" {
+		overdueID, err := s.cron.AddFunc(s.overdueSpec, func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+
+			res, err := s.overdue.ProcessOverdueInvoices(ctx, time.Now().UTC(), "overdue-cron")
+			if err != nil {
+				log.Printf("[cron] Overdue check failed: %v", err)
+				return
+			}
+			if res.UpdatedCount > 0 {
+				log.Printf("[cron] Marked %d invoices OVERDUE (total late fees: %s)", res.UpdatedCount, res.TotalLateFees.String())
+			}
+		})
+		if err != nil {
+			return err
+		}
+		s.overdueEntryID = overdueID
+	}
+
 	s.cron.Start()
 	s.running = true
 	return nil
@@ -84,12 +110,13 @@ func (s *BillingScheduler) Status() Status {
 	defer s.mu.RUnlock()
 
 	st := Status{
-		Active:    s.running,
-		Schedule:  s.spec,
-		LastRunAt: s.lastRunAt,
+		Active:          s.running,
+		Schedule:        s.billingSpec,
+		OverdueSchedule: s.overdueSpec,
+		LastRunAt:       s.lastRunAt,
 	}
 	if s.running {
-		entry := s.cron.Entry(s.entryID)
+		entry := s.cron.Entry(s.billingEntryID)
 		if !entry.Next.IsZero() {
 			next := entry.Next.UTC()
 			st.NextRunAt = &next

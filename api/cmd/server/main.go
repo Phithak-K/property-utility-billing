@@ -51,14 +51,16 @@ func main() {
 
 	billingSvc := service.NewBillingService(service.NewPgBillingStore(pool), cfg.BillingWorkers)
 	meterSvc := service.NewMeterService(pool)
+	overdueSvc := service.NewOverdueService(pool, cfg.LateFeeAmount)
+	notifier := service.NewLINENotifier(cfg.LineChannelToken, cfg.LineDefaultTargetID, cfg.PublicPortalURL)
 
-	sched := scheduler.NewBillingScheduler(cfg.BillingCron, billingSvc)
+	sched := scheduler.NewBillingScheduler(cfg.BillingCron, cfg.OverdueCron, billingSvc, overdueSvc)
 	if err := sched.Start(); err != nil {
 		log.Fatalf("start billing cron scheduler: %v", err)
 	}
 	defer sched.Stop()
 
-	srv := handler.NewServer(pool, cfg, billingSvc, meterSvc, sched)
+	srv := handler.NewServer(pool, cfg, billingSvc, meterSvc, overdueSvc, notifier, sched)
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           srv.Router(),

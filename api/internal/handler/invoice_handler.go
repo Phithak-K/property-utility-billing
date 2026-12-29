@@ -190,3 +190,50 @@ func (s *Server) handleExportInvoicesCSV(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(csvBytes)
 }
+
+func (s *Server) handleProcessOverdue(w http.ResponseWriter, r *http.Request) {
+	actor := "owner-manual"
+	if claims, ok := claimsFromContext(r.Context()); ok && claims.Sub != "" {
+		actor = claims.Sub
+	}
+	res, err := s.overdue.ProcessOverdueInvoices(r.Context(), time.Now().UTC(), actor)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleNotifyInvoice(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid invoice id")
+		return
+	}
+
+	q := db.New(s.pool)
+	all, err := q.ListInvoices(r.Context(), "")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load invoice")
+		return
+	}
+
+	var target *db.InvoiceWithRoom
+	for i := range all {
+		if all[i].ID == id {
+			target = &all[i]
+			break
+		}
+	}
+	if target == nil {
+		writeError(w, http.StatusNotFound, "invoice not found")
+		return
+	}
+
+	res, err := s.notifier.NotifyInvoice(r.Context(), *target)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
