@@ -83,7 +83,7 @@ INSERT INTO invoices (
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, 'UNPAID', $10, $11
 )
-ON CONFLICT (idempotency_key) DO NOTHING
+ON CONFLICT (idempotency_key) WHERE status <> 'VOID' DO NOTHING
 RETURNING id, invoice_code, room_id, billing_period, rent_amount, common_fee_amount,
     water_amount, electric_amount, late_fee_amount, total_amount, status,
     idempotency_key, due_date, paid_at, created_at
@@ -126,7 +126,7 @@ func (q *Queries) MarkInvoicePaid(ctx context.Context, id uuid.UUID) (Invoice, e
 const voidInvoiceSQL = `
 UPDATE invoices
 SET status = 'VOID'
-WHERE id = $1 AND status <> 'VOID'
+WHERE id = $1 AND status IN ('UNPAID', 'OVERDUE')
 RETURNING id, invoice_code, room_id, billing_period, rent_amount, common_fee_amount,
     water_amount, electric_amount, late_fee_amount, total_amount, status,
     idempotency_key, due_date, paid_at, created_at

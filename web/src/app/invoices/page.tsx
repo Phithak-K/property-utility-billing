@@ -264,11 +264,11 @@ export default function InvoicesPage() {
       </div>
 
       {runResult && (
-        <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-950 text-xs sm:text-sm">
+        <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-950 text-xs sm:text-sm space-y-2">
           <div className="font-semibold">
             ผลการรัน Billing Engine รอบบิล {runResult.billing_period} (Idempotent):
           </div>
-          <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs font-mono">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-mono">
             <span>ห้องที่มีผู้เช่า: {runResult.total_rooms}</span>
             <span className="text-emerald-700 font-bold">
               สร้างใหม่: {runResult.created_count}
@@ -276,10 +276,21 @@ export default function InvoicesPage() {
             <span className="text-slate-700">
               ข้าม (มีบิลแล้ว): {runResult.skipped_count}
             </span>
+            {runResult.missing_meters_count > 0 && (
+              <span className="text-amber-800 font-bold">
+                ยังไม่จดมิเตอร์: {runResult.missing_meters_count}
+              </span>
+            )}
             <span className="text-indigo-900 font-bold">
               ยอดบิลใหม่: {formatTHB(runResult.total_billed)}
             </span>
           </div>
+          {runResult.missing_meter_rooms && runResult.missing_meter_rooms.length > 0 && (
+            <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              <strong>ข้ามการออกบิลเนื่องจากยังจดมิเตอร์ไม่ครบ:</strong>{" "}
+              {runResult.missing_meter_rooms.join(", ")}
+            </div>
+          )}
         </div>
       )}
 
@@ -375,19 +386,17 @@ export default function InvoicesPage() {
                       <Printer className="h-3.5 w-3.5" />
                       ใบแจ้งหนี้ / QR
                     </button>
-                    {inv.status !== "VOID" && (
+                    {(inv.status === "UNPAID" || inv.status === "OVERDUE") && (
                       <>
-                        {(inv.status === "UNPAID" || inv.status === "OVERDUE") && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleMarkPaid(inv.id)}
-                            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            {isBusy ? "กำลังบันทึก..." : "Mark as Paid"}
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleMarkPaid(inv.id)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          {isBusy ? "กำลังบันทึก..." : "Mark as Paid"}
+                        </button>
                         <button
                           type="button"
                           disabled={isBusy}
@@ -494,18 +503,16 @@ export default function InvoicesPage() {
                               <CheckCircle2 className="h-3.5 w-3.5" />
                               Mark as Paid
                             </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmVoid(inv)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                            >
+                              <Ban className="h-3.5 w-3.5" />
+                              Void
+                            </button>
                           </>
-                        )}
-                        {inv.status !== "VOID" && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => setConfirmVoid(inv)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-                          >
-                            <Ban className="h-3.5 w-3.5" />
-                            Void
-                          </button>
                         )}
                       </div>
                     </td>

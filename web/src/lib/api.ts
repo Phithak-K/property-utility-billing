@@ -170,6 +170,8 @@ export interface BillingRunResult {
   total_rooms: number;
   created_count: number;
   skipped_count: number;
+  missing_meters_count: number;
+  missing_meter_rooms?: string[];
   failed_count: number;
   total_billed: string;
   errors?: string[];

@@ -71,6 +71,15 @@ func (s *PgBillingStore) CreateInvoiceWithAudit(ctx context.Context, params db.C
 		_ = tx.Rollback(ctx)
 	}()
 
+	// If previous VOIDed invoice(s) exist for this room+period, suffix the invoice code (-R2, -R3, ...)
+	var priorCount int
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM invoices WHERE room_id = $1 AND billing_period = $2`, params.RoomID, params.BillingPeriod).Scan(&priorCount); err != nil {
+		return db.Invoice{}, false, fmt.Errorf("count prior invoices: %w", err)
+	}
+	if priorCount > 0 {
+		params.InvoiceCode = fmt.Sprintf("%s-R%d", params.InvoiceCode, priorCount+1)
+	}
+
 	qtx := s.q.WithTx(tx)
 	inv, err := qtx.CreateInvoiceIdempotent(ctx, params)
 	if err != nil {
@@ -100,13 +109,15 @@ func (s *PgBillingStore) CreateInvoiceWithAudit(ctx context.Context, params db.C
 }
 
 type BillingRunResult struct {
-	BillingPeriod string       `json:"billing_period"`
-	TotalRooms    int          `json:"total_rooms"`
-	CreatedCount  int          `json:"created_count"`
-	SkippedCount  int          `json:"skipped_count"`
-	FailedCount   int          `json:"failed_count"`
-	TotalBilled   domain.Money `json:"total_billed"`
-	Errors        []string     `json:"errors,omitempty"`
+	BillingPeriod      string       `json:"billing_period"`
+	TotalRooms         int          `json:"total_rooms"`
+	CreatedCount       int          `json:"created_count"`
+	SkippedCount       int          `json:"skipped_count"`
+	MissingMetersCount int          `json:"missing_meters_count"`
+	MissingMeterRooms  []string     `json:"missing_meter_rooms,omitempty"`
+	FailedCount        int          `json:"failed_count"`
+	TotalBilled        domain.Money `json:"total_billed"`
+	Errors             []string     `json:"errors,omitempty"`
 }
 
 type BillingService struct {
@@ -161,9 +172,10 @@ func (s *BillingService) GenerateMonthlyInvoices(ctx context.Context, billingPer
 	}
 
 	type jobResult struct {
-		created bool
-		amount  decimal.Decimal
-		err     error
+		created      bool
+		missingMeter string
+		amount       decimal.Decimal
+		err          error
 	}
 
 	jobs := make(chan db.Room, len(rooms))
@@ -186,11 +198,12 @@ func (s *BillingService) GenerateMonthlyInvoices(ctx context.Context, billingPer
 		go func() {
 			defer wg.Done()
 			for room := range jobs {
-				inv, created, err := s.processRoom(ctx, room, billingPeriod, dueDate, waterTariff, electricTariff, actor)
+				inv, created, missingNote, err := s.processRoom(ctx, room, billingPeriod, dueDate, waterTariff, electricTariff, actor)
 				results <- jobResult{
-					created: created,
-					amount:  inv.TotalAmount,
-					err:     err,
+					created:      created,
+					missingMeter: missingNote,
+					amount:       inv.TotalAmount,
+					err:          err,
 				}
 			}
 		}()
@@ -218,6 +231,11 @@ func (s *BillingService) GenerateMonthlyInvoices(ctx context.Context, billingPer
 			summary.Errors = append(summary.Errors, res.err.Error())
 			continue
 		}
+		if res.missingMeter != "" {
+			summary.MissingMetersCount++
+			summary.MissingMeterRooms = append(summary.MissingMeterRooms, res.missingMeter)
+			continue
+		}
 		if res.created {
 			summary.CreatedCount++
 			totalBilled = totalBilled.Add(res.amount)
@@ -238,37 +256,48 @@ func (s *BillingService) processRoom(
 	waterTariff db.UtilityTariff,
 	electricTariff db.UtilityTariff,
 	actor string,
-) (db.Invoice, bool, error) {
-	waterUsage := decimal.Zero
+) (db.Invoice, bool, string, error) {
+	var missing []string
+
+	var waterUsage decimal.Decimal
 	if mr, err := s.store.GetMeterReading(ctx, db.GetMeterReadingParams{
 		RoomID:        room.ID,
 		BillingPeriod: billingPeriod,
 		UtilityType:   domain.UtilityWater,
 	}); err == nil {
 		waterUsage = mr.UsageUnits
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return db.Invoice{}, false, fmt.Errorf("room %s water reading: %w", room.RoomNumber, err)
+	} else if errors.Is(err, pgx.ErrNoRows) {
+		missing = append(missing, "น้ำ")
+	} else {
+		return db.Invoice{}, false, "", fmt.Errorf("room %s water reading: %w", room.RoomNumber, err)
 	}
 
-	electricUsage := decimal.Zero
+	var electricUsage decimal.Decimal
 	if mr, err := s.store.GetMeterReading(ctx, db.GetMeterReadingParams{
 		RoomID:        room.ID,
 		BillingPeriod: billingPeriod,
 		UtilityType:   domain.UtilityElectric,
 	}); err == nil {
 		electricUsage = mr.UsageUnits
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return db.Invoice{}, false, fmt.Errorf("room %s electric reading: %w", room.RoomNumber, err)
+	} else if errors.Is(err, pgx.ErrNoRows) {
+		missing = append(missing, "ไฟ")
+	} else {
+		return db.Invoice{}, false, "", fmt.Errorf("room %s electric reading: %w", room.RoomNumber, err)
+	}
+
+	// Real-world rule: never bill a room with missing meter readings (prevents ฿0 electric invoices)
+	if len(missing) > 0 {
+		return db.Invoice{}, false, fmt.Sprintf("ห้อง %s (ยังไม่จดมิเตอร์%s)", room.RoomNumber, strings.Join(missing, "+")), nil
 	}
 
 	waterAmount, err := domain.CalculateUtilityCharge(waterUsage, waterTariff.CalcMode, waterTariff.RateConfig)
 	if err != nil {
-		return db.Invoice{}, false, fmt.Errorf("room %s water charge: %w", room.RoomNumber, err)
+		return db.Invoice{}, false, "", fmt.Errorf("room %s water charge: %w", room.RoomNumber, err)
 	}
 
 	electricAmount, err := domain.CalculateUtilityCharge(electricUsage, electricTariff.CalcMode, electricTariff.RateConfig)
 	if err != nil {
-		return db.Invoice{}, false, fmt.Errorf("room %s electric charge: %w", room.RoomNumber, err)
+		return db.Invoice{}, false, "", fmt.Errorf("room %s electric charge: %w", room.RoomNumber, err)
 	}
 
 	rentAmount := room.BaseRent.Round(2)
@@ -294,7 +323,8 @@ func (s *BillingService) processRoom(
 		DueDate:         dueDate,
 	}
 
-	return s.store.CreateInvoiceWithAudit(ctx, params, actor)
+	inv, created, err := s.store.CreateInvoiceWithAudit(ctx, params, actor)
+	return inv, created, "", err
 }
 
 func computeDueDate(billingPeriod string) (time.Time, error) {

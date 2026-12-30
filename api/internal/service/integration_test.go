@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -100,6 +101,16 @@ func TestPostgresIntegration_ConstraintsIdempotencyAndOverdue(t *testing.T) {
 		t.Fatalf("expected PostgreSQL CHECK constraint to reject curr_reading < prev_reading")
 	}
 
+	// 3b. Real-world rule #1: running billing BEFORE meters are recorded must skip room (not bill ฿0)
+	billingSvc := NewBillingService(NewPgBillingStore(pool), 2)
+	preRun, err := billingSvc.GenerateMonthlyInvoices(ctx, "2026-01", "it-pre")
+	if err != nil {
+		t.Fatalf("pre-meter billing run failed: %v", err)
+	}
+	if preRun.CreatedCount != 0 || preRun.MissingMetersCount != 1 {
+		t.Fatalf("expected 0 created and 1 missing meter room, got %+v", preRun)
+	}
+
 	// 4. Record valid readings and run idempotent BillingService TWICE
 	meterSvc := NewMeterService(pool)
 	if _, err := meterSvc.RecordMeterReading(ctx, RecordMeterInput{
@@ -123,7 +134,6 @@ func TestPostgresIntegration_ConstraintsIdempotencyAndOverdue(t *testing.T) {
 		t.Fatalf("record electric meter: %v", err)
 	}
 
-	billingSvc := NewBillingService(NewPgBillingStore(pool), 2)
 	run1, err := billingSvc.GenerateMonthlyInvoices(ctx, "2026-01", "it-test")
 	if err != nil {
 		t.Fatalf("billing run 1 failed: %v", err)
@@ -141,6 +151,41 @@ func TestPostgresIntegration_ConstraintsIdempotencyAndOverdue(t *testing.T) {
 		t.Fatalf("expected 0 duplicates on run 2, got %+v", run2)
 	}
 
+	// 4b. Real-world rule #3: editing meter reading after active invoice exists must be blocked
+	if _, err := meterSvc.RecordMeterReading(ctx, RecordMeterInput{
+		RoomID:        room.ID,
+		BillingPeriod: "2026-01",
+		UtilityType:   domain.UtilityElectric,
+		PrevReading:   decimal.RequireFromString("1000.00"),
+		CurrReading:   decimal.RequireFromString("1210.00"),
+		RecordedBy:    "it-test",
+	}); !errors.Is(err, ErrMeterLockedByInvoice) {
+		t.Fatalf("expected ErrMeterLockedByInvoice, got %v", err)
+	}
+
+	// 4c. Real-world rule #2: Voiding the UNPAID invoice unlocks meter edit AND allows re-generating (-R2)
+	initialInvoices, _ := q.ListInvoices(ctx, "2026-01")
+	if _, err := VoidInvoice(ctx, pool, initialInvoices[0].ID, "it-void"); err != nil {
+		t.Fatalf("void unpaid invoice failed: %v", err)
+	}
+	if _, err := meterSvc.RecordMeterReading(ctx, RecordMeterInput{
+		RoomID:        room.ID,
+		BillingPeriod: "2026-01",
+		UtilityType:   domain.UtilityElectric,
+		PrevReading:   decimal.RequireFromString("1000.00"),
+		CurrReading:   decimal.RequireFromString("1200.00"),
+		RecordedBy:    "it-test-after-void",
+	}); err != nil {
+		t.Fatalf("expected meter edit to succeed after void, got %v", err)
+	}
+	runAfterVoid, err := billingSvc.GenerateMonthlyInvoices(ctx, "2026-01", "it-rebill")
+	if err != nil {
+		t.Fatalf("re-billing after void failed: %v", err)
+	}
+	if runAfterVoid.CreatedCount != 1 {
+		t.Fatalf("expected 1 replacement invoice after void, got %+v", runAfterVoid)
+	}
+
 	// 5. Verify OverdueService marks expired invoice OVERDUE + adds exact 150.00 late fee
 	overdueSvc := NewOverdueService(pool, "150.00")
 	// Due date for 2026-01 is 2026-02-05 -> checking on 2026-02-10 must mark it OVERDUE
@@ -153,10 +198,25 @@ func TestPostgresIntegration_ConstraintsIdempotencyAndOverdue(t *testing.T) {
 	}
 
 	invoices, err := q.ListInvoices(ctx, "2026-01")
-	if err != nil || len(invoices) != 1 {
-		t.Fatalf("expected 1 invoice, got %d (err=%v)", len(invoices), err)
+	if err != nil || len(invoices) != 2 {
+		t.Fatalf("expected 2 invoices (1 VOID + 1 OVERDUE -R2), got %d (err=%v)", len(invoices), err)
 	}
-	if invoices[0].Status != "OVERDUE" || invoices[0].TotalAmount.StringFixed(2) != "7280.00" {
-		t.Fatalf("expected OVERDUE with total 7280.00, got status=%s total=%s", invoices[0].Status, invoices[0].TotalAmount.StringFixed(2))
+
+	var activeInv db.InvoiceWithRoom
+	for _, inv := range invoices {
+		if inv.Status != "VOID" {
+			activeInv = inv
+		}
+	}
+	if activeInv.Status != "OVERDUE" || activeInv.TotalAmount.StringFixed(2) != "7280.00" || activeInv.InvoiceCode != "INV-202601-901-R2" {
+		t.Fatalf("expected OVERDUE INV-202601-901-R2 with total 7280.00, got %+v", activeInv)
+	}
+
+	// 6. Real-world rule #4: Marking invoice PAID must prevent subsequent Void
+	if _, err := MarkInvoicePaid(ctx, pool, activeInv.ID, "it-pay"); err != nil {
+		t.Fatalf("mark paid failed: %v", err)
+	}
+	if _, err := VoidInvoice(ctx, pool, activeInv.ID, "it-void-paid"); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("expected VoidInvoice on PAID invoice to be rejected (ErrNoRows), got %v", err)
 	}
 }

@@ -16,9 +16,10 @@ import (
 )
 
 var (
-	ErrMeterRollback      = errors.New("current reading cannot be less than previous reading")
-	ErrNegativeReading    = errors.New("meter reading cannot be negative")
-	ErrInvalidUtilityType = errors.New("utility_type must be WATER or ELECTRIC")
+	ErrMeterRollback        = errors.New("current reading cannot be less than previous reading")
+	ErrNegativeReading      = errors.New("meter reading cannot be negative")
+	ErrInvalidUtilityType   = errors.New("utility_type must be WATER or ELECTRIC")
+	ErrMeterLockedByInvoice = errors.New("ไม่สามารถแก้ไขเลขมิเตอร์ได้ เนื่องจากออกใบแจ้งหนี้รอบนี้แล้ว กรุณายกเลิก (Void) บิลก่อนแก้ไข")
 )
 
 type MeterValidationResult struct {
@@ -92,6 +93,20 @@ func (s *MeterService) RecordMeterReading(ctx context.Context, in RecordMeterInp
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	qtx := db.New(tx)
+
+	// Real-world rule: lock meter edits once a non-VOID invoice exists for this room+period
+	var hasActiveInvoice bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM invoices
+			WHERE room_id = $1 AND billing_period = $2 AND status <> 'VOID'
+		)
+	`, in.RoomID, in.BillingPeriod).Scan(&hasActiveInvoice); err != nil {
+		return db.MeterReading{}, err
+	}
+	if hasActiveInvoice {
+		return db.MeterReading{}, ErrMeterLockedByInvoice
+	}
 
 	// Look up previous period usage for anomaly comparison
 	var prevMonthUsage *decimal.Decimal

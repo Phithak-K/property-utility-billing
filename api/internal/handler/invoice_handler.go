@@ -146,7 +146,7 @@ func (s *Server) handleVoidInvoice(w http.ResponseWriter, r *http.Request) {
 	updated, err := service.VoidInvoice(r.Context(), s.pool, id, actor)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusConflict, "invoice not found or already voided")
+			writeError(w, http.StatusConflict, "ไม่สามารถยกเลิกบิลได้ (บิลที่ชำระเงินแล้วหรือยกเลิกไปแล้วไม่สามารถ Void ได้)")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "failed to void invoice")

@@ -152,6 +152,10 @@ func (s *Server) handleRecordMeter(w http.ResponseWriter, r *http.Request) {
 		RecordedBy:    req.RecordedBy,
 	})
 	if err != nil {
+		if errors.Is(err, service.ErrMeterLockedByInvoice) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		if errors.Is(err, service.ErrMeterRollback) ||
 			errors.Is(err, service.ErrNegativeReading) ||
 			errors.Is(err, service.ErrInvalidUtilityType) ||

@@ -287,6 +287,13 @@ func (s *Server) handleTenantMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Real-world rule: immediately revoke access if room is no longer OCCUPIED by this tenant
+	if rm.Status != "OCCUPIED" || !strings.EqualFold(strings.TrimSpace(rm.TenantName), strings.TrimSpace(claims.DisplayName)) {
+		s.clearSessionCookie(w)
+		writeError(w, http.StatusUnauthorized, "สิทธิ์การเข้าถึงห้องพักนี้สิ้นสุดลงแล้ว กรุณาเข้าสู่ระบบใหม่")
+		return
+	}
+
 	allInvoices, err := q.ListInvoices(r.Context(), "")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load invoices")
