@@ -44,6 +44,14 @@ const actionMeta: Record<
     label: "เลยกำหนดชำระ / คิดค่าปรับ",
     cls: "bg-orange-50 text-orange-800 border-orange-200",
   },
+  SLIP_SUBMITTED: {
+    label: "ผู้เช่าแนบสลิปโอนเงิน",
+    cls: "bg-blue-50 text-blue-800 border-blue-200",
+  },
+  SLIP_REJECTED: {
+    label: "ปฏิเสธสลิปโอนเงิน",
+    cls: "bg-rose-50 text-rose-800 border-rose-200",
+  },
 };
 
 type ActionFilter = "ALL" | AuditLog["action"];
@@ -242,6 +250,8 @@ export default function AuditTrailPage() {
             "METER_UPDATED",
             "TARIFF_UPDATED",
             "INVOICE_OVERDUE",
+            "SLIP_SUBMITTED",
+            "SLIP_REJECTED",
           ] as const
         ).map((act) => (
           <button

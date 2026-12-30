@@ -1,6 +1,6 @@
 export type RoomStatus = "VACANT" | "OCCUPIED" | "MAINTENANCE";
 export type UtilityType = "WATER" | "ELECTRIC";
-export type InvoiceStatus = "UNPAID" | "PAID" | "OVERDUE" | "VOID";
+export type InvoiceStatus = "UNPAID" | "PENDING_VERIFY" | "PAID" | "OVERDUE" | "VOID";
 export type UserRole = "OWNER" | "TENANT";
 
 export interface AuthUser {
@@ -162,6 +162,9 @@ export interface Invoice {
   idempotency_key: string;
   due_date: string;
   paid_at: string | null;
+  payment_slip_data?: string;
+  slip_submitted_at?: string | null;
+  slip_reject_reason?: string;
   created_at: string;
 }
 
@@ -188,7 +191,9 @@ export interface AuditLog {
     | "INVOICE_PAID"
     | "INVOICE_VOIDED"
     | "TARIFF_UPDATED"
-    | "INVOICE_OVERDUE";
+    | "INVOICE_OVERDUE"
+    | "SLIP_SUBMITTED"
+    | "SLIP_REJECTED";
   actor: string;
   before_data: Record<string, unknown> | null;
   after_data: Record<string, unknown> | null;
@@ -282,6 +287,19 @@ export const api = {
     return request<TenantPortalData>("/api/tenant/me");
   },
 
+  submitTenantSlip(
+    invoiceId: string,
+    slipDataUrl: string
+  ): Promise<{ id: string; status: InvoiceStatus; slip_submitted_at: string }> {
+    return request<{ id: string; status: InvoiceStatus; slip_submitted_at: string }>(
+      `/api/tenant/invoices/${encodeURIComponent(invoiceId)}/slip`,
+      {
+        method: "POST",
+        body: JSON.stringify({ slip_data_url: slipDataUrl }),
+      }
+    );
+  },
+
   getHealth(): Promise<HealthResponse> {
     return request<HealthResponse>("/api/health");
   },
@@ -343,6 +361,19 @@ export const api = {
     return request<{ id: string; status: InvoiceStatus }>(
       `/api/invoices/${encodeURIComponent(id)}/void`,
       { method: "POST" }
+    );
+  },
+
+  rejectInvoiceSlip(
+    id: string,
+    reason: string
+  ): Promise<{ id: string; status: InvoiceStatus; slip_reject_reason: string }> {
+    return request<{ id: string; status: InvoiceStatus; slip_reject_reason: string }>(
+      `/api/invoices/${encodeURIComponent(id)}/reject-slip`,
+      {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      }
     );
   },
 

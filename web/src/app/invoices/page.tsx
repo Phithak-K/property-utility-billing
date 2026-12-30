@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ClockAlert,
   Download,
+  FileCheck2,
   Play,
   Printer,
   RefreshCw,
@@ -20,10 +21,11 @@ import {
   type InvoiceStatus,
 } from "@/lib/api";
 import { InvoiceReceiptModal } from "@/components/InvoiceReceiptModal";
-import { currentBillingPeriod, formatTHB } from "@/lib/format";
+import { currentBillingPeriod, formatTHB, formatTimestamp } from "@/lib/format";
 
 const invoiceStatusBadge: Record<InvoiceStatus, string> = {
   PAID: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  PENDING_VERIFY: "bg-blue-50 text-blue-800 border-blue-200",
   UNPAID: "bg-amber-50 text-amber-800 border-amber-200",
   OVERDUE: "bg-rose-50 text-rose-800 border-rose-200",
   VOID: "bg-slate-100 text-slate-500 border-slate-300 line-through",
@@ -39,6 +41,8 @@ export default function InvoicesPage() {
   const [checkingOverdue, setCheckingOverdue] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmVoid, setConfirmVoid] = useState<Invoice | null>(null);
+  const [verifySlipInvoice, setVerifySlipInvoice] = useState<Invoice | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
   const [receiptInvoice, setReceiptInvoice] = useState<Invoice | null>(null);
   const [runResult, setRunResult] = useState<BillingRunResult | null>(null);
   const [notifyFeedback, setNotifyFeedback] = useState<string | null>(null);
@@ -116,9 +120,31 @@ export default function InvoicesPage() {
     setError(null);
     try {
       await api.markInvoicePaid(id);
+      setVerifySlipInvoice(null);
       await refreshInvoices(period);
     } catch (err) {
       setError(err instanceof Error ? err.message : "อัปเดตสถานะชำระเงินไม่สำเร็จ");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleRejectSlip() {
+    if (!verifySlipInvoice) return;
+    const id = verifySlipInvoice.id;
+    setBusyId(id);
+    setError(null);
+    try {
+      await api.rejectInvoiceSlip(
+        id,
+        rejectReason.trim() || "สลิปไม่ถูกต้องหรือไม่ชัดเจน กรุณาแนบใหม่อีกครั้ง"
+      );
+      setVerifySlipInvoice(null);
+      setRejectReason("");
+      setNotifyFeedback(`ปฏิเสธสลิปบิล ${verifySlipInvoice.invoice_code} แล้ว — ผู้เช่าสามารถแนบใหม่ได้`);
+      await refreshInvoices(period);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "ปฏิเสธสลิปไม่สำเร็จ");
     } finally {
       setBusyId(null);
     }
@@ -157,6 +183,10 @@ export default function InvoicesPage() {
       setBusyId(null);
     }
   }
+
+  const pendingSlipCount = invoices.filter(
+    (inv) => inv.status === "PENDING_VERIFY"
+  ).length;
 
   const q = searchQuery.trim().toLowerCase();
   const filtered = invoices.filter((inv) => {
@@ -235,7 +265,7 @@ export default function InvoicesPage() {
       {/* Filters & Search */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          {(["ALL", "UNPAID", "PAID", "VOID"] as const).map((st) => (
+          {(["ALL", "PENDING_VERIFY", "UNPAID", "OVERDUE", "PAID", "VOID"] as const).map((st) => (
             <button
               key={st}
               type="button"
@@ -243,10 +273,16 @@ export default function InvoicesPage() {
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
                 statusFilter === st
                   ? "bg-slate-900 text-white border-slate-900"
-                  : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+                  : st === "PENDING_VERIFY" && pendingSlipCount > 0
+                    ? "bg-blue-50 text-blue-800 border-blue-300 hover:bg-blue-100"
+                    : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
               }`}
             >
-              {st === "ALL" ? `ทั้งหมด (${invoices.length})` : st}
+              {st === "ALL"
+                ? `ทั้งหมด (${invoices.length})`
+                : st === "PENDING_VERIFY"
+                  ? `รอตรวจสลิป (${pendingSlipCount})`
+                  : st}
             </button>
           ))}
         </div>
@@ -386,6 +422,20 @@ export default function InvoicesPage() {
                       <Printer className="h-3.5 w-3.5" />
                       ใบแจ้งหนี้ / QR
                     </button>
+                    {inv.status === "PENDING_VERIFY" && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setVerifySlipInvoice(inv);
+                          setRejectReason("");
+                        }}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
+                      >
+                        <FileCheck2 className="h-3.5 w-3.5" />
+                        ตรวจสลิป
+                      </button>
+                    )}
                     {(inv.status === "UNPAID" || inv.status === "OVERDUE") && (
                       <>
                         <button
@@ -482,7 +532,21 @@ export default function InvoicesPage() {
                           <Printer className="h-3.5 w-3.5" />
                           พิมพ์ / QR
                         </button>
-                        {(inv.status === "UNPAID" || inv.status === "OVERDUE") && (
+                        {inv.status === "PENDING_VERIFY" && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setVerifySlipInvoice(inv);
+                          setRejectReason("");
+                        }}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
+                      >
+                        <FileCheck2 className="h-3.5 w-3.5" />
+                        ตรวจสลิป
+                      </button>
+                    )}
+                    {(inv.status === "UNPAID" || inv.status === "OVERDUE") && (
                           <>
                             <button
                               type="button"
@@ -586,6 +650,106 @@ export default function InvoicesPage() {
           </div>
         </div>
       )}
+      {/* Owner Slip Verification Modal */}
+      {verifySlipInvoice && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/65 p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`ตรวจสอบสลิป ${verifySlipInvoice.invoice_code}`}
+        >
+          <div className="bg-white w-full sm:max-w-lg max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between sticky top-0 bg-white">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  ตรวจสอบสลิปโอนเงิน
+                </h2>
+                <div className="text-xs text-slate-500 font-mono">
+                  {verifySlipInvoice.invoice_code} • ห้อง {verifySlipInvoice.room_number} ({verifySlipInvoice.tenant_name})
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVerifySlipInvoice(null)}
+                aria-label="ปิด"
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="flex items-center justify-between rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-sm">
+                <div>
+                  <div className="text-xs text-slate-500">ยอดที่ต้องได้รับ</div>
+                  <div className="text-lg font-bold tabular-nums text-slate-900">
+                    {formatTHB(verifySlipInvoice.total_amount)}
+                  </div>
+                </div>
+                <div className="text-right text-xs text-slate-500 tabular-nums">
+                  <div>แนบสลิปเมื่อ</div>
+                  <div className="font-medium text-slate-800">
+                    {formatTimestamp(verifySlipInvoice.slip_submitted_at)}
+                  </div>
+                </div>
+              </div>
+
+              {verifySlipInvoice.payment_slip_data ? (
+                <div className="rounded-xl border border-slate-200 bg-slate-100 p-2 flex justify-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={verifySlipInvoice.payment_slip_data}
+                    alt={`สลิปโอนเงิน ${verifySlipInvoice.invoice_code}`}
+                    className="max-h-80 w-auto rounded-lg object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="p-6 text-center text-xs text-slate-500 bg-slate-50 rounded-xl">
+                  ไม่พบรูปภาพสลิป
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="slip-reject-reason"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  เหตุผลหากต้องการปฏิเสธสลิป (เว้นว่างได้ถ้าอนุมัติ)
+                </label>
+                <input
+                  id="slip-reject-reason"
+                  type="text"
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="เช่น ยอดโอนไม่ตรงกับใบแจ้งหนี้ หรือรูปสลิปไม่ชัด"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900"
+                />
+              </div>
+
+              <div className="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={busyId === verifySlipInvoice.id}
+                  onClick={() => void handleRejectSlip()}
+                  className="px-4 py-2.5 sm:py-2 rounded-lg text-sm font-semibold bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                >
+                  ปฏิเสธสลิป
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === verifySlipInvoice.id}
+                  onClick={() => void handleMarkPaid(verifySlipInvoice.id)}
+                  className="px-4 py-2.5 sm:py-2 rounded-lg text-sm font-semibold bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  ยืนยันรับเงิน (PAID)
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       <InvoiceReceiptModal
         invoice={receiptInvoice}
         onClose={() => setReceiptInvoice(null)}

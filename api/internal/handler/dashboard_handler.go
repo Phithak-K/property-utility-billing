@@ -118,7 +118,7 @@ func (s *Server) handleDashboardSummary(w http.ResponseWriter, r *http.Request) 
 	}
 	totalUnpaid := decimal.Zero
 	for _, inv := range allInvoices {
-		if inv.Status == "UNPAID" || inv.Status == "OVERDUE" {
+		if inv.Status == "UNPAID" || inv.Status == "OVERDUE" || inv.Status == "PENDING_VERIFY" {
 			totalUnpaid = totalUnpaid.Add(inv.TotalAmount)
 		}
 	}

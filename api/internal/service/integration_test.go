@@ -212,9 +212,29 @@ func TestPostgresIntegration_ConstraintsIdempotencyAndOverdue(t *testing.T) {
 		t.Fatalf("expected OVERDUE INV-202601-901-R2 with total 7280.00, got %+v", activeInv)
 	}
 
-	// 6. Real-world rule #4: Marking invoice PAID must prevent subsequent Void
+	// 6. Real-world payment slip flow: Tenant submits slip -> PENDING_VERIFY -> Owner rejects -> Tenant resubmits -> Owner approves PAID -> Void rejected
+	sampleSlip := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+	submitted, err := SubmitPaymentSlip(ctx, pool, activeInv.ID, room.ID, sampleSlip, "tenant:901")
+	if err != nil {
+		t.Fatalf("submit slip failed: %v", err)
+	}
+	if submitted.Status != "PENDING_VERIFY" {
+		t.Fatalf("expected PENDING_VERIFY after slip submit, got %s", submitted.Status)
+	}
+
+	rejected, err := RejectPaymentSlip(ctx, pool, activeInv.ID, "สลิปไม่ชัด", "owner")
+	if err != nil {
+		t.Fatalf("reject slip failed: %v", err)
+	}
+	if rejected.Status != "OVERDUE" || rejected.SlipRejectReason != "สลิปไม่ชัด" {
+		t.Fatalf("expected OVERDUE with reject reason, got status=%s reason=%s", rejected.Status, rejected.SlipRejectReason)
+	}
+
+	if _, err := SubmitPaymentSlip(ctx, pool, activeInv.ID, room.ID, sampleSlip, "tenant:901"); err != nil {
+		t.Fatalf("resubmit slip failed: %v", err)
+	}
 	if _, err := MarkInvoicePaid(ctx, pool, activeInv.ID, "it-pay"); err != nil {
-		t.Fatalf("mark paid failed: %v", err)
+		t.Fatalf("mark paid from PENDING_VERIFY failed: %v", err)
 	}
 	if _, err := VoidInvoice(ctx, pool, activeInv.ID, "it-void-paid"); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("expected VoidInvoice on PAID invoice to be rejected (ErrNoRows), got %v", err)

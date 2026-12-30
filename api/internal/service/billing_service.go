@@ -23,7 +23,11 @@ var billingPeriodRegex = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])$`)
 var (
 	ErrInvalidBillingPeriod = errors.New("billing_period must be in YYYY-MM format")
 	ErrAlreadyExists        = errors.New("invoice already exists for idempotency key")
+	ErrInvalidSlipImage     = errors.New("รองรับเฉพาะไฟล์รูปภาพ JPG, PNG หรือ WebP ขนาดไม่เกิน 2MB")
+	ErrSlipNotAllowed       = errors.New("ไม่สามารถแนบสลิปสำหรับใบแจ้งหนี้นี้ได้")
 )
+
+const maxSlipPayloadBytes = 2 * 1024 * 1024 // 2 MB base64 cap
 
 // BillingStore abstracts persistence for the BillingService so unit tests
 // can verify idempotency and worker pool execution without a live database.
@@ -404,6 +408,160 @@ func VoidInvoice(ctx context.Context, pool *pgxpool.Pool, invoiceID uuid.UUID, a
 		EntityType: "INVOICE",
 		EntityID:   updated.ID,
 		Action:     "INVOICE_VOIDED",
+		Actor:      actor,
+		BeforeData: beforeJSON,
+		AfterData:  afterJSON,
+	}); err != nil {
+		return db.Invoice{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return db.Invoice{}, err
+	}
+	return updated, nil
+}
+
+func isValidSlipDataURL(s string) bool {
+	if len(s) == 0 || len(s) > maxSlipPayloadBytes {
+		return false
+	}
+	return strings.HasPrefix(s, "data:image/jpeg;base64,") ||
+		strings.HasPrefix(s, "data:image/png;base64,") ||
+		strings.HasPrefix(s, "data:image/webp;base64,")
+}
+
+// SubmitPaymentSlip allows an authenticated tenant to attach a payment slip to their own UNPAID/OVERDUE invoice.
+func SubmitPaymentSlip(ctx context.Context, pool *pgxpool.Pool, invoiceID, tenantRoomID uuid.UUID, slipDataURL, actor string) (db.Invoice, error) {
+	slip := strings.TrimSpace(slipDataURL)
+	if !isValidSlipDataURL(slip) {
+		return db.Invoice{}, ErrInvalidSlipImage
+	}
+	if strings.TrimSpace(actor) == "" {
+		actor = "tenant"
+	}
+
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return db.Invoice{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	qtx := db.New(tx)
+	before, err := qtx.GetInvoiceByID(ctx, invoiceID)
+	if err != nil {
+		return db.Invoice{}, err
+	}
+	// Prevent IDOR: tenant may only submit a slip for their own room's invoice
+	if before.RoomID != tenantRoomID {
+		return db.Invoice{}, ErrSlipNotAllowed
+	}
+	if before.Status != "UNPAID" && before.Status != "OVERDUE" {
+		return db.Invoice{}, ErrSlipNotAllowed
+	}
+
+	var updated db.Invoice
+	err = tx.QueryRow(ctx, `
+		UPDATE invoices
+		SET status = 'PENDING_VERIFY',
+		    payment_slip_data = $2,
+		    slip_submitted_at = NOW(),
+		    slip_reject_reason = ''
+		WHERE id = $1 AND room_id = $3 AND status IN ('UNPAID', 'OVERDUE')
+		RETURNING id, invoice_code, room_id, billing_period, rent_amount, common_fee_amount,
+		          water_amount, electric_amount, late_fee_amount, total_amount, status,
+		          idempotency_key, due_date, paid_at,
+		          payment_slip_data, slip_submitted_at, slip_reject_reason, created_at
+	`, invoiceID, slip, tenantRoomID).Scan(
+		&updated.ID, &updated.InvoiceCode, &updated.RoomID, &updated.BillingPeriod,
+		&updated.RentAmount, &updated.CommonFeeAmount, &updated.WaterAmount,
+		&updated.ElectricAmount, &updated.LateFeeAmount, &updated.TotalAmount,
+		&updated.Status, &updated.IdempotencyKey, &updated.DueDate, &updated.PaidAt,
+		&updated.PaymentSlipData, &updated.SlipSubmittedAt, &updated.SlipRejectReason, &updated.CreatedAt,
+	)
+	if err != nil {
+		return db.Invoice{}, err
+	}
+
+	beforeJSON, _ := json.Marshal(before)
+	afterJSON, _ := json.Marshal(updated)
+	if _, err := qtx.InsertAuditLog(ctx, db.InsertAuditLogParams{
+		EntityType: "INVOICE",
+		EntityID:   updated.ID,
+		Action:     "SLIP_SUBMITTED",
+		Actor:      actor,
+		BeforeData: beforeJSON,
+		AfterData:  afterJSON,
+	}); err != nil {
+		return db.Invoice{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return db.Invoice{}, err
+	}
+	return updated, nil
+}
+
+// RejectPaymentSlip transitions a PENDING_VERIFY invoice back to UNPAID (or OVERDUE if past due_date)
+// with a rejection reason and appends a SLIP_REJECTED audit log.
+func RejectPaymentSlip(ctx context.Context, pool *pgxpool.Pool, invoiceID uuid.UUID, reason, actor string) (db.Invoice, error) {
+	cleanReason := strings.TrimSpace(reason)
+	if cleanReason == "" {
+		cleanReason = "สลิปไม่ถูกต้องหรือไม่ชัดเจน กรุณาแนบใหม่อีกครั้ง"
+	}
+	if strings.TrimSpace(actor) == "" {
+		actor = "owner"
+	}
+
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return db.Invoice{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	qtx := db.New(tx)
+	before, err := qtx.GetInvoiceByID(ctx, invoiceID)
+	if err != nil {
+		return db.Invoice{}, err
+	}
+	if before.Status != "PENDING_VERIFY" {
+		return db.Invoice{}, pgx.ErrNoRows
+	}
+
+	nextStatus := "UNPAID"
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	if before.DueDate.Before(today) {
+		nextStatus = "OVERDUE"
+	}
+
+	var updated db.Invoice
+	err = tx.QueryRow(ctx, `
+		UPDATE invoices
+		SET status = $2,
+		    payment_slip_data = '',
+		    slip_submitted_at = NULL,
+		    slip_reject_reason = $3
+		WHERE id = $1 AND status = 'PENDING_VERIFY'
+		RETURNING id, invoice_code, room_id, billing_period, rent_amount, common_fee_amount,
+		          water_amount, electric_amount, late_fee_amount, total_amount, status,
+		          idempotency_key, due_date, paid_at,
+		          payment_slip_data, slip_submitted_at, slip_reject_reason, created_at
+	`, invoiceID, nextStatus, cleanReason).Scan(
+		&updated.ID, &updated.InvoiceCode, &updated.RoomID, &updated.BillingPeriod,
+		&updated.RentAmount, &updated.CommonFeeAmount, &updated.WaterAmount,
+		&updated.ElectricAmount, &updated.LateFeeAmount, &updated.TotalAmount,
+		&updated.Status, &updated.IdempotencyKey, &updated.DueDate, &updated.PaidAt,
+		&updated.PaymentSlipData, &updated.SlipSubmittedAt, &updated.SlipRejectReason, &updated.CreatedAt,
+	)
+	if err != nil {
+		return db.Invoice{}, err
+	}
+
+	beforeJSON, _ := json.Marshal(before)
+	afterJSON, _ := json.Marshal(updated)
+	if _, err := qtx.InsertAuditLog(ctx, db.InsertAuditLogParams{
+		EntityType: "INVOICE",
+		EntityID:   updated.ID,
+		Action:     "SLIP_REJECTED",
 		Actor:      actor,
 		BeforeData: beforeJSON,
 		AfterData:  afterJSON,

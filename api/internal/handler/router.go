@@ -96,6 +96,7 @@ func (s *Server) Router() http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireRole(auth.RoleTenant))
 			r.Get("/tenant/me", s.handleTenantMe)
+			r.Post("/tenant/invoices/{id}/slip", s.handleTenantSubmitSlip)
 		})
 
 		// Owner-only endpoints (strictly blocked for unauthenticated & TENANT tokens)
@@ -119,6 +120,7 @@ func (s *Server) Router() http.Handler {
 			r.Get("/invoices/export", s.handleExportInvoicesCSV)
 			r.Post("/invoices/{id}/pay", s.handlePayInvoice)
 			r.Post("/invoices/{id}/void", s.handleVoidInvoice)
+			r.Post("/invoices/{id}/reject-slip", s.handleRejectInvoiceSlip)
 			r.Post("/invoices/{id}/notify", s.handleNotifyInvoice)
 
 			r.Get("/audit-logs", s.handleListAuditLogs)

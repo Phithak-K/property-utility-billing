@@ -5,11 +5,13 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowRight,
   Building2,
   CheckCircle2,
   Clock,
   Droplets,
+  FileCheck2,
   Lock,
   LogIn,
   LogOut,
@@ -17,6 +19,7 @@ import {
   QrCode,
   Receipt,
   ShieldCheck,
+  Upload,
   Zap,
 } from "lucide-react";
 import {
@@ -27,7 +30,8 @@ import {
   type UtilityTariff,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatDecimal, formatTHB } from "@/lib/format";
+import { formatDecimal, formatTHB, formatTimestamp } from "@/lib/format";
+import { compressSlipImage } from "@/lib/image-compress";
 import { InvoiceReceiptModal } from "@/components/InvoiceReceiptModal";
 
 const floorAmbience: Record<
@@ -59,6 +63,8 @@ export default function TenantPortalPage() {
   const [publicTariffs, setPublicTariffs] = useState<UtilityTariff[]>([]);
   const [tenantData, setTenantData] = useState<TenantPortalData | null>(null);
   const [receiptInvoice, setReceiptInvoice] = useState<Invoice | null>(null);
+  const [uploadingSlip, setUploadingSlip] = useState(false);
+  const [slipNotice, setSlipNotice] = useState<string | null>(null);
   const [loadingRooms, setLoadingRooms] = useState(true);
   const [loadingBills, setLoadingBills] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -124,6 +130,30 @@ export default function TenantPortalPage() {
     await logout();
     setTenantData(null);
     router.replace("/login");
+  }
+
+  async function handleSlipFileChange(
+    invoiceId: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setUploadingSlip(true);
+    setError(null);
+    setSlipNotice(null);
+    try {
+      const dataUrl = await compressSlipImage(file);
+      await api.submitTenantSlip(invoiceId, dataUrl);
+      const refreshed = await api.getTenantMe();
+      setTenantData(refreshed);
+      setSlipNotice("ส่งสลิปโอนเงินเรียบร้อยแล้ว รอเจ้าของหอพักตรวจสอบและยืนยัน");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "ส่งสลิปโอนเงินไม่สำเร็จ");
+    } finally {
+      setUploadingSlip(false);
+    }
   }
 
   const vacantRooms = publicRooms.filter((r) => r.status === "VACANT");
@@ -322,17 +352,41 @@ export default function TenantPortalPage() {
                         className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold ${
                           latestInvoice.status === "PAID"
                             ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                            : "bg-amber-50 text-amber-900 border border-amber-200"
+                            : latestInvoice.status === "PENDING_VERIFY"
+                              ? "bg-blue-50 text-blue-800 border border-blue-200"
+                              : "bg-amber-50 text-amber-900 border border-amber-200"
                         }`}
                       >
                         {latestInvoice.status === "PAID" ? (
                           <CheckCircle2 className="h-3.5 w-3.5" />
+                        ) : latestInvoice.status === "PENDING_VERIFY" ? (
+                          <FileCheck2 className="h-3.5 w-3.5" />
                         ) : (
                           <Clock className="h-3.5 w-3.5" />
                         )}
-                        {latestInvoice.status === "PAID" ? "ชำระแล้ว" : "รอชำระเงิน"}
+                        {latestInvoice.status === "PAID"
+                          ? "ชำระแล้ว"
+                          : latestInvoice.status === "PENDING_VERIFY"
+                            ? "รอตรวจสลิป"
+                            : "รอชำระเงิน"}
                       </span>
                     </div>
+
+                    {slipNotice && (
+                      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-medium">
+                        {slipNotice}
+                      </div>
+                    )}
+
+                    {latestInvoice.slip_reject_reason && (
+                      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs flex items-start gap-2">
+                        <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
+                        <div>
+                          <div className="font-semibold">สลิปครั้งก่อนไม่ผ่านการตรวจสอบ:</div>
+                          <div className="mt-0.5">{latestInvoice.slip_reject_reason}</div>
+                        </div>
+                      </div>
+                    )}
 
                     <dl className="space-y-2 text-sm">
                       <div className="flex justify-between">
@@ -375,23 +429,71 @@ export default function TenantPortalPage() {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setReceiptInvoice(latestInvoice)}
-                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-[var(--boutique-terracotta)] hover:bg-[var(--boutique-terracotta-hover)] text-white transition-colors"
-                    >
-                      {latestInvoice.status === "PAID" ? (
-                        <>
-                          <Printer className="h-4 w-4" />
-                          ดู / พิมพ์ใบเสร็จรับเงิน (PDF)
-                        </>
-                      ) : (
-                        <>
-                          <QrCode className="h-4 w-4" />
-                          สแกนจ่าย PromptPay / พิมพ์ใบแจ้งหนี้
-                        </>
+                    <div className="space-y-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setReceiptInvoice(latestInvoice)}
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-[var(--boutique-terracotta)] hover:bg-[var(--boutique-terracotta-hover)] text-white transition-colors"
+                      >
+                        {latestInvoice.status === "PAID" ? (
+                          <>
+                            <Printer className="h-4 w-4" />
+                            ดู / พิมพ์ใบเสร็จรับเงิน (PDF)
+                          </>
+                        ) : (
+                          <>
+                            <QrCode className="h-4 w-4" />
+                            สแกนจ่าย PromptPay / พิมพ์ใบแจ้งหนี้
+                          </>
+                        )}
+                      </button>
+
+                      {(latestInvoice.status === "UNPAID" ||
+                        latestInvoice.status === "OVERDUE") && (
+                        <label
+                          className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold border border-[var(--boutique-border)] bg-[var(--boutique-canvas)] hover:bg-[var(--boutique-sand)] text-[var(--boutique-ink)] transition-colors cursor-pointer ${
+                            uploadingSlip ? "opacity-50 pointer-events-none" : ""
+                          }`}
+                        >
+                          <Upload className="h-4 w-4" />
+                          <span>
+                            {uploadingSlip
+                              ? "กำลังอัปโหลดสลิป..."
+                              : "แนบสลิปโอนเงินเพื่อยืนยันการชำระ"}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            className="sr-only"
+                            disabled={uploadingSlip}
+                            onChange={(e) =>
+                              void handleSlipFileChange(latestInvoice.id, e)
+                            }
+                          />
+                        </label>
                       )}
-                    </button>
+
+                      {latestInvoice.status === "PENDING_VERIFY" && (
+                        <div className="rounded-xl bg-blue-50/80 border border-blue-200 p-3 flex items-center gap-3">
+                          {latestInvoice.payment_slip_data && (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={latestInvoice.payment_slip_data}
+                              alt="สลิปโอนเงินที่แนบไว้"
+                              className="h-12 w-12 rounded-lg object-cover border border-blue-200 shrink-0"
+                            />
+                          )}
+                          <div className="text-xs text-blue-950">
+                            <div className="font-semibold">
+                              ส่งสลิปแล้ว — รอเจ้าของหอพักตรวจสอบ
+                            </div>
+                            <div className="text-blue-800/80 tabular-nums mt-0.5">
+                              แนบเมื่อ: {formatTimestamp(latestInvoice.slip_submitted_at)}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
 
                     {myInvoices.length > 1 && (
                       <div className="pt-3 border-t border-[var(--boutique-border)] space-y-2">
