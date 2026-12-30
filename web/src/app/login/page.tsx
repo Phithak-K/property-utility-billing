@@ -109,7 +109,7 @@ export default function LoginPage() {
         {isTenant ? (
           <>
             <Image
-              src="/images/hero-residence.jpg"
+              src="/images/hero-residence.webp"
               alt="Baan Sukjai Residence Courtyard"
               fill
               priority
@@ -147,7 +147,7 @@ export default function LoginPage() {
         <div className="relative z-10 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <Image
-              src={isTenant ? "/images/logo-residence.jpg" : "/images/logo-engine.jpg"}
+              src={isTenant ? "/images/logo-residence.webp" : "/images/logo-engine.webp"}
               alt={isTenant ? "Baan Sukjai Residence Logo" : "Dorm Billing Engine Logo"}
               width={40}
               height={40}

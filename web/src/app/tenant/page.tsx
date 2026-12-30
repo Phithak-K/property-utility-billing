@@ -36,17 +36,17 @@ const floorAmbience: Record<
 > = {
   1: {
     title: "Garden Courtyard Wing",
-    image: "/images/room-floor-1.jpg",
+    image: "/images/room-floor-1.webp",
     accent: "ชั้น 1 • ใกล้สวนและพื้นที่ส่วนกลาง",
   },
   2: {
     title: "Terrace Breeze Wing",
-    image: "/images/room-floor-2.jpg",
+    image: "/images/room-floor-2.webp",
     accent: "ชั้น 2 • ระเบียงโปร่ง รับแสงธรรมชาติ",
   },
   3: {
     title: "Skyline Quiet Wing",
-    image: "/images/room-floor-3.jpg",
+    image: "/images/room-floor-3.webp",
     accent: "ชั้น 3 • เงียบสงบ พื้นที่กว้างพิเศษ",
   },
 };
@@ -139,7 +139,7 @@ export default function TenantPortalPage() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <Image
-              src="/images/logo-residence.jpg"
+              src="/images/logo-residence.webp"
               alt="Baan Sukjai Residence Logo"
               width={36}
               height={36}
@@ -245,7 +245,7 @@ export default function TenantPortalPage() {
               {/* Editorial Courtyard Photo Preview */}
               <div className="relative aspect-[16/9] w-full rounded-2xl overflow-hidden border border-[var(--boutique-border)] mt-4">
                 <Image
-                  src="/images/hero-residence.jpg"
+                  src="/images/hero-residence.webp"
                   alt="บรรยากาศส่วนกลาง บ้านสุขใจ เรสซิเดนซ์"
                   fill
                   priority
@@ -477,7 +477,7 @@ export default function TenantPortalPage() {
                       >
                         <div className="relative aspect-[16/10] w-full overflow-hidden bg-[var(--boutique-sand)]">
                           <Image
-                            src={wing?.image ?? "/images/room-floor-1.jpg"}
+                            src={wing?.image ?? "/images/room-floor-1.webp"}
                             alt={`ห้องพัก ${rm.room_number} — ${wing?.title ?? ""}`}
                             fill
                             sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"

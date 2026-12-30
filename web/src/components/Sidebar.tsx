@@ -114,7 +114,7 @@ export function Sidebar() {
         <div className="px-6 py-5 border-b border-[var(--ops-rail-border)]">
           <div className="flex items-center gap-3">
             <Image
-              src="/images/logo-engine.jpg"
+              src="/images/logo-engine.webp"
               alt="Dorm Billing Engine Logo"
               width={36}
               height={36}
@@ -182,7 +182,7 @@ export function Sidebar() {
             <div className="px-5 py-4 border-b border-[var(--ops-rail-border)] flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <Image
-                  src="/images/logo-engine.jpg"
+                  src="/images/logo-engine.webp"
                   alt="Dorm Billing Engine Logo"
                   width={32}
                   height={32}

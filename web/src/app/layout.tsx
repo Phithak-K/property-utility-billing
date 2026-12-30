@@ -29,7 +29,7 @@ export const metadata: Metadata = {
   description:
     "Smart Dormitory & Apartment Recurring Billing System with Decimal-Exact Calculations, Idempotent Monthly Invoicing & Boutique Tenant Portal",
   icons: {
-    icon: "/images/logo-engine.jpg",
+    icon: "/images/logo-engine.webp",
   },
 };
 
