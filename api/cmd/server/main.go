@@ -2,8 +2,9 @@ package main
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
@@ -19,6 +20,11 @@ import (
 )
 
 func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	}))
+	slog.SetDefault(logger)
+
 	cfg := config.Load()
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -26,7 +32,8 @@ func main() {
 
 	poolCfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
 	if err != nil {
-		log.Fatalf("parse DATABASE_URL: %v", err)
+		slog.Error("failed to parse DATABASE_URL", "err", err)
+		os.Exit(1)
 	}
 	poolCfg.AfterConnect = func(_ context.Context, conn *pgx.Conn) error {
 		pgxdecimal.Register(conn.TypeMap())
@@ -35,17 +42,19 @@ func main() {
 
 	pool, err := connectWithRetry(ctx, poolCfg, 10)
 	if err != nil {
-		log.Fatalf("connect database: %v", err)
+		slog.Error("failed to connect to PostgreSQL", "err", err)
+		os.Exit(1)
 	}
 	defer pool.Close()
 
 	if err := db.RunMigrations(ctx, pool); err != nil {
-		log.Fatalf("run migrations: %v", err)
+		slog.Error("failed to run migrations", "err", err)
+		os.Exit(1)
 	}
 
 	if cfg.AutoSeed {
 		if err := service.SeedInitialData(ctx, pool); err != nil {
-			log.Printf("[warn] seed initial data: %v", err)
+			slog.Warn("seed initial data failed", "err", err)
 		}
 	}
 
@@ -56,7 +65,8 @@ func main() {
 
 	sched := scheduler.NewBillingScheduler(cfg.BillingCron, cfg.OverdueCron, billingSvc, overdueSvc)
 	if err := sched.Start(); err != nil {
-		log.Fatalf("start billing cron scheduler: %v", err)
+		slog.Error("failed to start billing cron scheduler", "err", err)
+		os.Exit(1)
 	}
 	defer sched.Stop()
 
@@ -68,19 +78,25 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("dorm-billing-engine API listening on :%s (cron: %s)", cfg.Port, cfg.BillingCron)
+		slog.Info("dorm-billing-engine API started",
+			"port", cfg.Port,
+			"billing_cron", cfg.BillingCron,
+			"overdue_cron", cfg.OverdueCron,
+			"workers", cfg.BillingWorkers,
+		)
 		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("http server error: %v", err)
+			slog.Error("http server terminated unexpectedly", "err", err)
+			os.Exit(1)
 		}
 	}()
 
 	<-ctx.Done()
-	log.Println("Shutting down API server gracefully...")
+	slog.Info("shutting down API server gracefully")
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {
-		log.Printf("graceful shutdown error: %v", err)
+		slog.Error("graceful shutdown failed", "err", err)
 	}
 }
 
@@ -93,12 +109,13 @@ func connectWithRetry(ctx context.Context, poolCfg *pgxpool.Config, maxAttempts 
 			err = pool.Ping(pingCtx)
 			cancel()
 			if err == nil {
+				slog.Info("connected to PostgreSQL", "attempt", attempt)
 				return pool, nil
 			}
 			pool.Close()
 		}
 		lastErr = err
-		log.Printf("Waiting for PostgreSQL (attempt %d/%d): %v", attempt, maxAttempts, err)
+		slog.Warn("waiting for PostgreSQL", "attempt", attempt, "max_attempts", maxAttempts, "err", err)
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()

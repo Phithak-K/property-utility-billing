@@ -193,7 +193,8 @@ export interface AuditLog {
     | "TARIFF_UPDATED"
     | "INVOICE_OVERDUE"
     | "SLIP_SUBMITTED"
-    | "SLIP_REJECTED";
+    | "SLIP_REJECTED"
+    | "ROOM_UPDATED";
   actor: string;
   before_data: Record<string, unknown> | null;
   after_data: Record<string, unknown> | null;
@@ -316,7 +317,12 @@ export const api = {
 
   updateRoom(
     id: string,
-    payload: { status: RoomStatus; tenant_name: string; tenant_phone: string }
+    payload: {
+      status: RoomStatus;
+      tenant_name: string;
+      tenant_phone: string;
+      force_checkout?: boolean;
+    }
   ): Promise<Room> {
     return request<Room>(`/api/rooms/${encodeURIComponent(id)}`, {
       method: "PATCH",

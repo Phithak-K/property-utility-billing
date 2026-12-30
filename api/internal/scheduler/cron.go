@@ -2,7 +2,7 @@ package scheduler
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -50,7 +50,7 @@ func (s *BillingScheduler) Start() error {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 
-		log.Printf("[cron] Running scheduled monthly billing for period %s", period)
+		slog.Info("running scheduled monthly billing", "period", period)
 		res, err := s.billing.GenerateMonthlyInvoices(ctx, period, "cron-scheduler")
 		now := time.Now().UTC()
 
@@ -59,11 +59,17 @@ func (s *BillingScheduler) Start() error {
 		s.mu.Unlock()
 
 		if err != nil {
-			log.Printf("[cron] Billing run failed for %s: %v", period, err)
+			slog.Error("scheduled billing run failed", "period", period, "err", err)
 			return
 		}
-		log.Printf("[cron] Billing run completed for %s: created=%d skipped=%d failed=%d total=%s",
-			period, res.CreatedCount, res.SkippedCount, res.FailedCount, res.TotalBilled.String())
+		slog.Info("scheduled billing run completed",
+			"period", period,
+			"created", res.CreatedCount,
+			"skipped", res.SkippedCount,
+			"missing_meters", res.MissingMetersCount,
+			"failed", res.FailedCount,
+			"total_billed", res.TotalBilled.String(),
+		)
 	})
 	if err != nil {
 		return err
@@ -77,11 +83,14 @@ func (s *BillingScheduler) Start() error {
 
 			res, err := s.overdue.ProcessOverdueInvoices(ctx, time.Now().UTC(), "overdue-cron")
 			if err != nil {
-				log.Printf("[cron] Overdue check failed: %v", err)
+				slog.Error("scheduled overdue check failed", "err", err)
 				return
 			}
 			if res.UpdatedCount > 0 {
-				log.Printf("[cron] Marked %d invoices OVERDUE (total late fees: %s)", res.UpdatedCount, res.TotalLateFees.String())
+				slog.Info("marked invoices overdue",
+					"updated_count", res.UpdatedCount,
+					"total_late_fees", res.TotalLateFees.String(),
+				)
 			}
 		})
 		if err != nil {

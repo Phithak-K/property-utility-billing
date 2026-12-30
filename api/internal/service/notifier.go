@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -51,7 +51,11 @@ func (n *LINENotifier) NotifyInvoice(ctx context.Context, inv db.InvoiceWithRoom
 	)
 
 	if n.channelToken == "" || n.targetID == "" {
-		log.Printf("[notify:dry-run] %s", strings.ReplaceAll(msg, "\n", " | "))
+		slog.Info("line notification dry-run",
+			"invoice_code", inv.InvoiceCode,
+			"room", inv.RoomNumber,
+			"amount", inv.TotalAmount.StringFixed(2),
+		)
 		return NotificationResult{
 			Channel:   "LINE_DRY_RUN",
 			Delivered: false,

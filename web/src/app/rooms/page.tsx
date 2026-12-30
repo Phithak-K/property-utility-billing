@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Building2, Pencil, Phone, RefreshCw, Search, User, X } from "lucide-react";
-import { api, type Room, type RoomStatus } from "@/lib/api";
+import { AlertTriangle, Building2, Pencil, Phone, RefreshCw, Search, User, X } from "lucide-react";
+import { api, ApiError, type Room, type RoomStatus } from "@/lib/api";
 import { formatDecimal, formatTHB } from "@/lib/format";
 
 const statusBadge: Record<RoomStatus, { label: string; shortLabel: string; cls: string }> = {
@@ -35,6 +35,7 @@ export default function RoomsPage() {
   const [editStatus, setEditStatus] = useState<RoomStatus>("OCCUPIED");
   const [editTenantName, setEditTenantName] = useState("");
   const [editTenantPhone, setEditTenantPhone] = useState("");
+  const [checkoutWarning, setCheckoutWarning] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
 
   async function refreshRooms() {
@@ -76,10 +77,10 @@ export default function RoomsPage() {
     setEditStatus(room.status);
     setEditTenantName(room.tenant_name);
     setEditTenantPhone(room.tenant_phone);
+    setCheckoutWarning(null);
   }
 
-  async function handleSaveRoom(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function submitRoomUpdate(forceCheckout = false) {
     if (!editingRoom) return;
     setSavingEdit(true);
     setError(null);
@@ -88,14 +89,25 @@ export default function RoomsPage() {
         status: editStatus,
         tenant_name: editStatus === "OCCUPIED" ? editTenantName.trim() : "",
         tenant_phone: editStatus === "OCCUPIED" ? editTenantPhone.trim() : "",
+        force_checkout: forceCheckout,
       });
       setRooms((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
       setEditingRoom(null);
+      setCheckoutWarning(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "บันทึกข้อมูลห้องไม่สำเร็จ");
+      if (err instanceof ApiError && err.status === 409) {
+        setCheckoutWarning(err.message);
+      } else {
+        setError(err instanceof Error ? err.message : "บันทึกข้อมูลห้องไม่สำเร็จ");
+      }
     } finally {
       setSavingEdit(false);
     }
+  }
+
+  async function handleSaveRoom(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    await submitRoomUpdate(false);
   }
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -423,6 +435,23 @@ export default function RoomsPage() {
                     />
                   </div>
                 </>
+              )}
+
+              {checkoutWarning && (
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs space-y-2.5">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span className="leading-relaxed">{checkoutWarning}</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingEdit}
+                    onClick={() => void submitRoomUpdate(true)}
+                    className="w-full py-2 rounded-lg text-xs font-semibold bg-amber-700 hover:bg-amber-800 text-white disabled:opacity-50"
+                  >
+                    {savingEdit ? "กำลังบันทึก..." : "ยืนยันย้ายออกทั้งที่มียอดค้างชำระ"}
+                  </button>
+                </div>
               )}
 
               <div className="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">

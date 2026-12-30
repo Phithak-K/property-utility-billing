@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/dorm-billing-engine/api/internal/db"
@@ -26,7 +26,7 @@ func SeedInitialData(ctx context.Context, pool *pgxpool.Pool) error {
 		return nil
 	}
 
-	log.Println("[seed] Empty database detected — seeding 12 rooms, tariffs, and 2 months of billing history...")
+	slog.Info("empty database detected, seeding initial rooms, tariffs, and billing history")
 
 	// 1. Seed active utility tariffs
 	waterCfg, _ := json.Marshal(domain.TariffConfig{
@@ -184,6 +184,6 @@ func SeedInitialData(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 	}
 
-	log.Printf("[seed] Seeded %d rooms and invoices for %s and %s", len(roomSeeds), prevPeriod, currPeriod)
+	slog.Info("seed completed", "rooms", len(roomSeeds), "prev_period", prevPeriod, "curr_period", currPeriod)
 	return nil
 }

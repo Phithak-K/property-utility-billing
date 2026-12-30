@@ -52,6 +52,10 @@ const actionMeta: Record<
     label: "ปฏิเสธสลิปโอนเงิน",
     cls: "bg-rose-50 text-rose-800 border-rose-200",
   },
+  ROOM_UPDATED: {
+    label: "อัปเดตห้องพัก/ผู้เช่า",
+    cls: "bg-teal-50 text-teal-800 border-teal-200",
+  },
 };
 
 type ActionFilter = "ALL" | AuditLog["action"];
@@ -252,6 +256,7 @@ export default function AuditTrailPage() {
             "INVOICE_OVERDUE",
             "SLIP_SUBMITTED",
             "SLIP_REJECTED",
+            "ROOM_UPDATED",
           ] as const
         ).map((act) => (
           <button
